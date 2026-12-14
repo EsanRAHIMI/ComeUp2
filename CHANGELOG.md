@@ -74,6 +74,8 @@ users, programs, sessions and tokens.
   server only; fix requires a Vite major upgrade.
 - Existing JWTs stay valid after a password reset until they expire (`JWT_EXPIRES_IN`).
 - Apple App Store Server Notifications endpoint is still a stub.
+- Two program activations landing at the same instant can still leave two active
+  programs; a hard guarantee needs a transaction or a partial unique index (migration).
 
 ## [1.0.0]
 
