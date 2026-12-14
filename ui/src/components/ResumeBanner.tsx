@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useActiveSession } from '../hooks/useActiveSession';
 import { useApp } from '../hooks/useApp';
 import { useRouter } from '../hooks/useRouter';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import { syncActiveSession } from '../lib/sessionSync';
 
 export function ResumeBanner() {

@@ -1,7 +1,7 @@
 import { CalendarDays, Clock3, Flame, Share2 } from 'lucide-react';
 import type { Program } from '../types';
 import { getPersistedProgramId } from '../lib/format';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 export function ProgramCard({
   program,

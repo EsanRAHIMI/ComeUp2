@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Pause, Play, Plus, SkipForward } from 'lucide-react';
 import { formatClock } from '../lib/format';
 import { createRestBeepGate, playRestBeep, shouldPlayRestBeep } from '../lib/restSound';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 /**
  * Prominent rest countdown for the workout runner.

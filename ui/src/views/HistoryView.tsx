@@ -17,7 +17,7 @@ import { useRouter } from '../hooks/useRouter';
 import { addMonths, buildMonthGrid, currentMonthKey, monthLabel, todayDayKey } from '../lib/calendar';
 import { formatDuration, formatSessionDate } from '../lib/format';
 import type { CalendarDayData, CalendarReport, CalendarWorkoutStatus, WorkoutSession } from '../types';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 const WEEKDAY_HEAD = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -42,7 +42,9 @@ export function HistoryView() {
   const [sessions, setSessions] = useState<WorkoutSession[] | null>(null);
   const [month, setMonth] = useState(() => currentMonthKey());
   const [calendar, setCalendar] = useState<CalendarReport | null>(null);
-  const [calLoading, setCalLoading] = useState(true);
+  // Calendar result tagged with the month it belongs to; a different month = loading.
+  const [calendarMonth, setCalendarMonth] = useState<string | null>(null);
+  const calLoading = calendarMonth !== month;
   const [selected, setSelected] = useState<string | null>(null);
 
   const todayKey = calendar?.todayKey ?? todayDayKey();
@@ -66,18 +68,17 @@ export function HistoryView() {
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    setCalLoading(true);
     reportsApi
       .calendar(token, month)
       .then((res) => {
         if (cancelled) return;
         setCalendar(res);
-        setCalLoading(false);
+        setCalendarMonth(month);
       })
       .catch(() => {
         if (cancelled) return;
         setCalendar(null);
-        setCalLoading(false);
+        setCalendarMonth(month);
       });
     return () => {
       cancelled = true;

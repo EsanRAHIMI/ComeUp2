@@ -1,14 +1,15 @@
 # ComeUp — Production Handoff
 
-> **Current release: see `VERSION` (1.1.0 at the time of writing) and `CHANGELOG.md`.**
+> **Current release: see `VERSION` (1.2.0 at the time of writing) and `CHANGELOG.md`.**
 > The sections below were written for the 1.0 handoff and are kept for deployment and
 > index details. For how to cut and verify a release, read `docs/RELEASING.md`.
 
-**Status (1.1.0, 2026-12-14):** typecheck clean in all packages; ESLint 0 errors
-(22 `set-state-in-effect` warnings); unit tests: backend 73 (+6 opt-in network tests),
-ai 1, ui 41; backend API integration tests: 9 (run with MongoDB, also in CI); all three
-Docker images build. Backend now uses Mongoose 9 / MongoDB driver 7 (needs MongoDB
-server 4.2+, Atlas is fine). New optional backend env var: `TRUST_PROXY`.
+**Status (1.2.0, 2026-12-14):** typecheck clean in all packages; ESLint 0 problems;
+unit tests: backend 87 (+6 opt-in network tests), ai 1, ui 41; backend API integration
+tests: 12 (run with MongoDB, also in CI); all three Docker images build; browser smoke
+test (en/fa, user and admin) has no console errors. zod 4, Vite 7, Mongoose 9.
+Action needed outside the code: set the App Store Server Notifications V2 URL
+(`https://gym.najahai.com/api/v1/billing/apple/notifications`) in App Store Connect.
 
 ---
 

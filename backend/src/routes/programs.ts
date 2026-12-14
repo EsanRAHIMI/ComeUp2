@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { Program } from '../models/Program.js';
 import { coachPlanImportSchema, parseCoachPlan } from '../services/coachPlanParser.js';
 import { createShareCode } from '../services/shareCodes.js';
-import { objectIdSchema, parseBody, programInputSchema } from '../utils/schemas.js';
+import { objectIdSchema, onlyProvidedKeys, parseBody, programInputSchema } from '../utils/schemas.js';
 
 export const programRoutes: FastifyPluginAsync = async (app) => {
   app.get('/programs', { preHandler: [app.authenticate] }, async (request) => {
@@ -69,7 +69,9 @@ export const programRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch('/programs/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
     const params = parseBody(z.object({ id: objectIdSchema }), request.params);
-    const input = parseBody(programInputSchema.partial(), request.body);
+    // Zod 4 fills `.default()`s even inside `.partial()`, which would reset fields the
+    // client did not send (e.g. wipe `schedule`). Keep only the keys actually provided.
+    const input = onlyProvidedKeys(parseBody(programInputSchema.partial(), request.body), request.body);
     const program = await Program.findOneAndUpdate(
       { _id: params.id, ownerId: request.user.sub },
       input,

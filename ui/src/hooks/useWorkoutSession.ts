@@ -17,7 +17,7 @@ import {
 import { browserSessionStore, readActiveSession, writeActiveSession } from '../lib/sessionStore';
 import { createSessionApi } from '../lib/sessionSync';
 import type { Exercise, Program } from '../types';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 export type { SessionSummary } from '../lib/sessionEngine';
 export type CompleteOutcome = { summary: SessionSummary; status: 'saved' | 'failed' };

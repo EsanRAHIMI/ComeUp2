@@ -1,6 +1,6 @@
 import { Bot, Download, Sparkles, UserRound } from 'lucide-react';
 import { useRouter, type ProgramsAction } from '../hooks/useRouter';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 export function NoProgramGuide({ open }: { open: boolean }) {
   const fa = useT();

@@ -2,7 +2,7 @@ import { CalendarClock, Dumbbell, LayoutDashboard, Play, Salad } from 'lucide-re
 import { useDailyReport } from '../hooks/useDailyReport';
 import { useActiveSession } from '../hooks/useActiveSession';
 import { useRouter } from '../hooks/useRouter';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { ViewKey } from '../types';
 
 const TAB_DEFS: { key: ViewKey; navKey: 'home' | 'programs' | 'train' | 'history' | 'food'; icon: typeof Dumbbell }[] = [

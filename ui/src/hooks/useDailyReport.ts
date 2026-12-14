@@ -10,10 +10,7 @@ export function useDailyReport() {
   const [daily, setDaily] = useState<DailyReport | null>(null);
 
   useEffect(() => {
-    if (!token) {
-      setDaily(null);
-      return;
-    }
+    if (!token) return;
     const refresh = () => reportsApi.daily(token).then(setDaily).catch(() => undefined);
     refresh();
     const unsubSession = subscribeActiveSession(refresh);
@@ -24,7 +21,9 @@ export function useDailyReport() {
     };
   }, [token]);
 
-  const workoutPendingToday = Boolean(activeProgram && daily && !daily.completedToday);
+  // Signed out: never expose the previous account's report.
+  const visibleDaily = token ? daily : null;
+  const workoutPendingToday = Boolean(activeProgram && visibleDaily && !visibleDaily.completedToday);
 
-  return { daily, workoutPendingToday };
+  return { daily: visibleDaily, workoutPendingToday };
 }

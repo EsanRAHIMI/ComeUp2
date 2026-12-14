@@ -26,7 +26,7 @@ import { formatClock, formatDuration, nextScheduledSession, resolveRestSeconds }
 import { unlockRestAudio } from '../lib/restSound';
 import { findProgressExerciseIndex } from '../lib/sessionEngine';
 import type { Exercise, Program, ScheduleEntry } from '../types';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 type Overlay = { summary: SessionSummary; status: 'saved' | 'failed' };
 

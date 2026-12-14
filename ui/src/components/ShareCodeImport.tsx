@@ -2,7 +2,7 @@ import { Download, Loader2 } from 'lucide-react';
 import { useState, type RefObject } from 'react';
 import { ApiError, programsApi } from '../api';
 import { useApp } from '../hooks/useApp';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 type Props = {
   inputRef?: RefObject<HTMLInputElement | null>;

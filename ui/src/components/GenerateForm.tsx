@@ -9,7 +9,7 @@ import { useApp } from '../hooks/useApp';
 import { useRouter } from '../hooks/useRouter';
 import { profileContextFromUser } from '../lib/aiProfile';
 import { equipmentLabel, focusLabel, goalLabel, levelLabel } from '../i18n';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { FitnessLevel, Goal, GptDraftProgram, GptQuota } from '../types';
 
 const GOALS: Goal[] = ['General Fitness', 'Strength', 'Muscle Gain', 'Weight Loss'];
@@ -44,14 +44,18 @@ export function GenerateForm({ open, onClose }: { open: boolean; onClose: () => 
     chatApi.quota(token).then((r) => setQuota(r.quota)).catch(() => undefined);
   }, [open, token]);
 
-  useEffect(() => {
-    if (!open || !user) return;
+  // Prefill from the profile each time the sheet opens (or the profile changes while
+  // open) — adjusted during render instead of in an effect.
+  const [prefilledFor, setPrefilledFor] = useState<typeof user | null>(null);
+  if (!open && prefilledFor) setPrefilledFor(null);
+  if (open && user && prefilledFor !== user) {
+    setPrefilledFor(user);
     setGoal(user.goal);
     setLevel(user.fitnessLevel);
     setDuration(user.sessionDuration ?? 60);
     setDaysPerWeek(user.workoutDaysPerWeek);
     if (user.availableEquipment?.length) setEquipment(user.availableEquipment);
-  }, [open, user]);
+  }
 
   if (!open) return null;
 

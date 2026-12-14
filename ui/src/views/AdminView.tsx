@@ -4,7 +4,7 @@ import { adminApi, ApiError } from '../api';
 import { AdminMediaPanel } from '../components/AdminMediaPanel';
 import { useApp } from '../hooks/useApp';
 import { useRouter } from '../hooks/useRouter';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { Program, User } from '../types';
 
 type Tab = 'overview' | 'users' | 'programs' | 'media' | 'activity';
@@ -14,7 +14,6 @@ export function AdminView() {
   const { token, user, notify } = useApp();
   const { navigate } = useRouter();
   const [tab, setTab] = useState<Tab>('overview');
-  const [busy, setBusy] = useState(false);
   const [overview, setOverview] = useState<Awaited<ReturnType<typeof adminApi.overview>> | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -26,25 +25,70 @@ export function AdminView() {
     if (!user?.isAdmin) navigate('dashboard');
   }, [user, navigate]);
 
+  /** Fetch the current tab's data; resolves to a function that stores it. */
+  const fetchTab = useCallback(async (): Promise<() => void> => {
+    if (!token) return () => undefined;
+    if (tab === 'overview') {
+      const data = await adminApi.overview(token);
+      return () => setOverview(data);
+    }
+    if (tab === 'users') {
+      const data = (await adminApi.users(token, search || undefined)).users;
+      return () => setUsers(data);
+    }
+    if (tab === 'programs') {
+      const data = (await adminApi.programs(token)).programs;
+      return () => setPrograms(data);
+    }
+    if (tab === 'media') {
+      const data = await adminApi.exerciseMedia(token);
+      return () => setMedia(data);
+    }
+    const data = (await adminApi.sessions(token, { limit: 80 })).sessions;
+    return () => setSessions(data);
+  }, [token, tab, search]);
+
+  // Busy while the data for the current tab/search hasn't arrived, or during a manual refresh.
+  const requestKey = `${tab}|${search}`;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = refreshing || (Boolean(user?.isAdmin) && loadedKey !== requestKey);
+
+  const reportLoadError = useCallback(
+    (error: unknown) => notify(error instanceof ApiError ? error.message : fa.admin.loadFailed, 'error'),
+    [notify, fa.admin.loadFailed],
+  );
+
+  /** Manual refresh (button, after a delete). */
   const load = useCallback(async () => {
     if (!token || !user?.isAdmin) return;
-    setBusy(true);
+    setRefreshing(true);
     try {
-      if (tab === 'overview') setOverview(await adminApi.overview(token));
-      if (tab === 'users') setUsers((await adminApi.users(token, search || undefined)).users);
-      if (tab === 'programs') setPrograms((await adminApi.programs(token)).programs);
-      if (tab === 'media') setMedia(await adminApi.exerciseMedia(token));
-      if (tab === 'activity') setSessions((await adminApi.sessions(token, { limit: 80 })).sessions);
+      (await fetchTab())();
     } catch (error) {
-      notify(error instanceof ApiError ? error.message : fa.admin.loadFailed, 'error');
+      reportLoadError(error);
     } finally {
-      setBusy(false);
+      setRefreshing(false);
     }
-  }, [token, user, tab, search, notify, fa.admin.loadFailed]);
+  }, [token, user, fetchTab, reportLoadError]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!token || !user?.isAdmin) return;
+    let cancelled = false;
+    fetchTab()
+      .then((apply) => {
+        if (!cancelled) apply();
+      })
+      .catch((error) => {
+        if (!cancelled) reportLoadError(error);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedKey(requestKey);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user, fetchTab, reportLoadError, requestKey]);
 
   // Hooks must run in the same order on every render, so this stays above the
   // early return below (it used to be declared after it — a Rules of Hooks violation).

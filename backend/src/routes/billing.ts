@@ -7,6 +7,7 @@ import {
   appleIapDevGrantEnabled,
   verifyApplePurchase,
 } from '../services/appleIap.js';
+import { handleAppleNotification } from '../services/appleNotifications.js';
 import { publicUser } from '../utils/publicUser.js';
 import { userIsPremium } from '../utils/premium.js';
 import { parseBody } from '../utils/schemas.js';
@@ -25,18 +26,67 @@ const verifyBodySchema = z
   );
 
 async function applyEntitlement(userId: string, verified: Awaited<ReturnType<typeof verifyApplePurchase>>) {
-  const user = await User.findByIdAndUpdate(
-    userId,
-    {
-      subscriptionStatus: verified.status === 'expired' ? 'expired' : verified.status,
-      subscriptionProductId: verified.productId,
-      subscriptionExpiresAt: verified.expiresAt,
-      subscriptionOriginalTransactionId: verified.originalTransactionId,
-    },
-    { new: true },
-  );
-  if (!user) throw new AppleIapError('User not found', 404, 'USER_NOT_FOUND');
-  return user;
+  const signedMs = Number(verified.raw?.signedDate ?? 0);
+  const signedAt = signedMs > 0 ? new Date(signedMs) : new Date();
+
+  // Optimistic concurrency: the write only lands if the subscription fields are still
+  // what we read, so a server notification arriving in between is never overwritten.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const current = await User.findById(userId)
+      .select('subscriptionStatus subscriptionExpiresAt subscriptionOriginalTransactionId subscriptionLastEventAt')
+      .lean();
+    if (!current) throw new AppleIapError('User not found', 404, 'USER_NOT_FOUND');
+
+    const sameSubscription = current.subscriptionOriginalTransactionId === verified.originalTransactionId;
+    const lastEventAt = current.subscriptionLastEventAt ? new Date(current.subscriptionLastEventAt) : null;
+
+    // A server notification already recorded a newer state for this subscription:
+    // an older signed transaction (e.g. a restore) must not overwrite it.
+    if (sameSubscription && lastEventAt && lastEventAt > signedAt) {
+      const user = await User.findById(userId);
+      if (!user) throw new AppleIapError('User not found', 404, 'USER_NOT_FOUND');
+      return user;
+    }
+
+    let status = verified.status;
+    let expiresAt = verified.expiresAt;
+    // In Apple's billing grace period the transaction is past its expiresDate, but the
+    // webhook granted access until the grace end. Keep it until then.
+    const graceEnd = current.subscriptionExpiresAt ? new Date(current.subscriptionExpiresAt) : null;
+    if (
+      sameSubscription &&
+      status === 'expired' &&
+      current.subscriptionStatus === 'grace' &&
+      graceEnd &&
+      graceEnd.getTime() > Date.now()
+    ) {
+      status = 'grace';
+      expiresAt = graceEnd;
+    }
+
+    const unchanged = {
+      _id: userId,
+      subscriptionStatus: current.subscriptionStatus ?? { $exists: false },
+      subscriptionOriginalTransactionId: current.subscriptionOriginalTransactionId ?? { $exists: false },
+      subscriptionLastEventAt: current.subscriptionLastEventAt ?? { $exists: false },
+    };
+    const user = await User.findOneAndUpdate(
+      unchanged,
+      {
+        $set: {
+          subscriptionStatus: status,
+          subscriptionProductId: verified.productId,
+          subscriptionExpiresAt: expiresAt,
+          subscriptionOriginalTransactionId: verified.originalTransactionId,
+          // Notifications signed before this transaction are now stale for this account.
+          subscriptionLastEventAt: lastEventAt && lastEventAt > signedAt ? lastEventAt : signedAt,
+        },
+      },
+      { new: true },
+    );
+    if (user) return user;
+  }
+  throw new AppleIapError('Subscription changed concurrently, try again', 409, 'CONCURRENT_UPDATE');
 }
 
 function entitlementPayload(user: any) {
@@ -83,8 +133,8 @@ export const billingRoutes: FastifyPluginAsync = async (app) => {
     return {
       ...entitlementPayload(user),
       configured: appleIapCredentialsConfigured() || appleIapDevGrantEnabled(),
-      /** App Store Server Notifications V2 — deferred. */
-      notificationsWebhook: 'TODO',
+      /** App Store Server Notifications V2 endpoint (configure in App Store Connect). */
+      notificationsWebhook: '/api/v1/billing/apple/notifications',
     };
   });
 
@@ -99,16 +149,25 @@ export const billingRoutes: FastifyPluginAsync = async (app) => {
   app.post('/subscriptions/apple/verify', { preHandler: [app.authenticate] }, verifyHandler);
   app.post('/subscriptions/apple/restore', { preHandler: [app.authenticate] }, verifyHandler);
 
-  // Stub for App Store Server Notifications V2 — implement later.
-  app.post('/billing/apple/notifications', async (request, reply) => {
-    request.log.info(
-      { bodyKeys: Object.keys((request.body as object) ?? {}) },
-      'Apple ASN V2 stub (not processed)',
-    );
-    return reply.code(202).send({
-      ok: true,
-      message: 'Server Notifications V2 webhook stub — not yet processed',
-      code: 'NOTIFICATIONS_TODO',
-    });
-  });
+  // App Store Server Notifications V2. Configure this URL in App Store Connect:
+  //   https://<host>/api/v1/billing/apple/notifications
+  // Unauthenticated by design: trust comes from Apple's signature on signedPayload.
+  app.post(
+    '/billing/apple/notifications',
+    { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = parseBody(z.object({ signedPayload: z.string().min(1).max(100_000) }), request.body);
+      try {
+        const outcome = await handleAppleNotification(body.signedPayload);
+        request.log.info({ outcome }, 'Apple server notification processed');
+        return reply.code(200).send({ ok: true, result: outcome.result });
+      } catch (error) {
+        if (error instanceof AppleIapError) {
+          request.log.warn({ code: error.code, message: error.message }, 'Apple server notification rejected');
+          return reply.code(error.status).send({ message: error.message, code: error.code });
+        }
+        throw error;
+      }
+    },
+  );
 };

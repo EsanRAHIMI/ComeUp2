@@ -1,27 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ViewKey } from '../types';
-
-const VIEWS: ViewKey[] = ['dashboard', 'programs', 'workout', 'history', 'nutrition', 'profile', 'admin'];
-
-export type ProgramsAction = 'gpt' | 'quick' | 'import' | 'coach';
-
-type NavigateOptions = {
-  programsAction?: ProgramsAction;
-};
-
-function viewFromPath(pathname: string): ViewKey {
-  const segment = pathname.replace(/^\/+/, '').split('/')[0] as ViewKey;
-  return VIEWS.includes(segment) ? segment : 'dashboard';
-}
-
-type RouterValue = {
-  view: ViewKey;
-  programsAction: ProgramsAction | null;
-  navigate: (view: ViewKey, options?: NavigateOptions) => void;
-  clearProgramsAction: () => void;
-};
-
-const RouterContext = createContext<RouterValue | null>(null);
+import { RouterContext, viewFromPath, type NavigateOptions, type ProgramsAction } from './useRouter';
 
 export function RouterProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<ViewKey>(() => viewFromPath(window.location.pathname));
@@ -50,10 +29,4 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     [view, programsAction, navigate, clearProgramsAction],
   );
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
-}
-
-export function useRouter() {
-  const ctx = useContext(RouterContext);
-  if (!ctx) throw new Error('useRouter must be used within RouterProvider');
-  return ctx;
 }

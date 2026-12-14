@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ApiError, programsApi } from '../api';
 import { useApp } from '../hooks/useApp';
 import { dateInputValue } from '../lib/format';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { ImportReviewItem } from '../types';
 
 type Props = {

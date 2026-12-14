@@ -1,5 +1,5 @@
 import { useApp } from '../hooks/useApp';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import { resolveExerciseImage } from '../lib/exerciseImages';
 import type { Exercise } from '../types';
 import { ExerciseImage } from './ExerciseImage';

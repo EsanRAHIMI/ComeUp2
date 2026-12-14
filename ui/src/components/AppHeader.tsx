@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../hooks/useApp';
 import { useTheme } from '../hooks/useTheme';
 import { useRouter } from '../hooks/useRouter';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import { formatHeaderDate, formatHeaderTime, formatHeaderWeekday } from '../lib/format';
 import type { ViewKey } from '../types';
 

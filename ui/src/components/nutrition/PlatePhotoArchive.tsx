@@ -1,17 +1,29 @@
 import { Camera, ImagePlus, Loader2, RefreshCw, Sparkles } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { ApiError, nutritionApi } from '../../api';
 import { openPaywall } from '../../lib/paywallBus';
 import { EmptyState } from '../EmptyState';
 import { useApp } from '../../hooks/useApp';
 import type { MealSlotId, NutritionGeneratedPlate, NutritionPlatePhoto } from '@comeup/domain';
-import { useT } from '../../i18n/LocaleProvider';
+import { useT } from '../../i18n/useLocale';
 import { NutritionAuthImage } from './NutritionAuthImage';
 import { NutritionMealSlotField } from './NutritionMealSlotField';
 
 type Props = {
   date: string;
 };
+
+async function fetchArchive(token: string, date: string) {
+  try {
+    const [photoResult, plateResult] = await Promise.all([
+      nutritionApi.photos(token, date),
+      nutritionApi.plates(token, date),
+    ]);
+    return { ok: true as const, photos: photoResult.photos, plates: plateResult.plates };
+  } catch (error) {
+    return { ok: false as const, message: error instanceof Error ? error.message : undefined };
+  }
+}
 
 export function PlatePhotoArchive({ date }: Props) {
   const t = useT();
@@ -22,32 +34,53 @@ export function PlatePhotoArchive({ date }: Props) {
   const [plates, setPlates] = useState<NutritionGeneratedPlate[]>([]);
   const [uploading, setUploading] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  // Data is tagged with the date it was loaded for, so switching days shows a loader.
+  const [loadedDate, setLoadedDate] = useState<string | null>(null);
+  const loading = refreshing || loadedDate !== date;
+  // Latest selected date, so a slow manual reload for an older date can't overwrite it.
+  const currentDate = useRef(date);
+  useEffect(() => {
+    currentDate.current = date;
+  }, [date]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const applyArchive = useCallback(
+    (result: Awaited<ReturnType<typeof fetchArchive>>, forDate: string) => {
+      if (result.ok) {
+        setPhotos(result.photos);
+        setPlates(result.plates);
+        setLoadError(null);
+      } else {
+        setPhotos([]);
+        setPlates([]);
+        setLoadError(result.message ?? t.nutrition.couldNotLoadArchive);
+      }
+      setLoadedDate(forDate);
+      setRefreshing(false);
+    },
+    [t.nutrition.couldNotLoadArchive],
+  );
+
+  /** Re-fetch after an upload or generation. */
   const loadArchive = useCallback(async () => {
     if (!token) return;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [photoResult, plateResult] = await Promise.all([
-        nutritionApi.photos(token, date),
-        nutritionApi.plates(token, date),
-      ]);
-      setPhotos(photoResult.photos);
-      setPlates(plateResult.plates);
-    } catch (error) {
-      setPhotos([]);
-      setPlates([]);
-      setLoadError(error instanceof Error ? error.message : t.nutrition.couldNotLoadArchive);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, date, t.nutrition.couldNotLoadArchive]);
+    setRefreshing(true);
+    const result = await fetchArchive(token, date);
+    if (currentDate.current === date) applyArchive(result, date);
+    else setRefreshing(false);
+  }, [token, date, applyArchive]);
 
   useEffect(() => {
-    void loadArchive();
-  }, [loadArchive]);
+    if (!token) return;
+    let cancelled = false;
+    fetchArchive(token, date).then((result) => {
+      if (!cancelled) applyArchive(result, date);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, date, applyArchive]);
 
   const mealPhotos = useMemo(
     () => photos.filter((photo) => photo.mealSlot === mealSlot),
