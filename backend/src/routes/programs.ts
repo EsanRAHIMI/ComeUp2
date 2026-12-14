@@ -123,6 +123,13 @@ export const programRoutes: FastifyPluginAsync = async (app) => {
       daysPerWeek: publicProgram.daysPerWeek,
       tags: publicProgram.tags,
       totalCalories: publicProgram.totalCalories,
+      // Keep the day structure and coaching notes; dropping them turned an
+      // imported multi-day program into a flat exercise list.
+      schedule: publicProgram.schedule,
+      executionRules: publicProgram.executionRules,
+      nutrition: publicProgram.nutrition,
+      supplements: publicProgram.supplements,
+      longTermGoal: publicProgram.longTermGoal,
       isActive: false,
       isPublic: false,
     });

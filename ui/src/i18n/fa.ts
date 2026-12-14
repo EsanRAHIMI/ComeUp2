@@ -226,6 +226,7 @@ export const fa = {
     permanentlyDelete: 'حذف دائمی',
     couldNotDelete: 'حذف حساب ممکن نشد',
     signOut: 'خروج',
+    appVersion: 'نسخه برنامه',
   },
 
   nutrition: {

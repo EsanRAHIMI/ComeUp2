@@ -10,6 +10,7 @@ import { genderLabel, nutritionPrefLabel, goalLabel, levelLabel, LOCALES } from 
 import { useT, useLocale } from '../i18n/LocaleProvider';
 import type { GptQuota } from '../types';
 import { PaywallModal } from '../components/PaywallModal';
+import { APP_VERSION, formatBuildDetails, formatVersionLabel } from '../lib/appVersion';
 
 export function ProfileView() {
   const fa = useT();
@@ -309,6 +310,18 @@ export function ProfileView() {
       <button type="button" className="btn btn--ghost btn--block" onClick={logout}>
         <LogOut size={18} /> {fa.profile.signOut}
       </button>
+
+      {/* Release version from the build (repo-root VERSION → package.json → Vite define). */}
+      <footer className="app-version" dir="ltr">
+        <span
+          className="app-version__label"
+          title={formatBuildDetails()}
+          aria-label={`${fa.profile.appVersion} ${APP_VERSION}`}
+          data-testid="app-version"
+        >
+          {formatVersionLabel()}
+        </span>
+      </footer>
 
       <ProfileEditor open={editOpen} onClose={() => setEditOpen(false)} />
       <PaywallModal open={paywallOpen} onClose={() => setPaywallOpen(false)} />

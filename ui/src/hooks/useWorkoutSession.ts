@@ -83,7 +83,7 @@ export function useWorkoutSession({ program, exercises, token, notify }: Params)
       }
     }
     startingRef.current = false;
-  }, [state, pKey, program, token, notify]);
+  }, [state, pKey, program, token, notify, fa.toast.offlineProgress]);
 
   const toggleSet = useCallback((exIndex: number, exercise: Exercise, setNumber: number) => {
     setState((s) => (s ? engineToggleSet(s, exIndex, exercise, setNumber) : s));
@@ -124,7 +124,7 @@ export function useWorkoutSession({ program, exercises, token, notify }: Params)
       notify(fa.toast.couldNotSaveWorkout, 'error');
     }
     return { summary, status: result.status };
-  }, [state, totalSets, program, token, notify]);
+  }, [state, totalSets, program, token, notify, fa.toast.couldNotSaveWorkout]);
 
   const discard = useCallback(() => {
     setState(null);

@@ -226,6 +226,7 @@ export const en = {
     permanentlyDelete: 'Permanently delete',
     couldNotDelete: 'Could not delete account',
     signOut: 'Sign out',
+    appVersion: 'App version',
   },
 
   nutrition: {

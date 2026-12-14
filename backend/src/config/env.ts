@@ -12,6 +12,14 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z.string().default('7d'),
   CORS_ORIGIN: z.string().default('*'),
+  /**
+   * Which reverse proxies to trust for the client IP (rate limiting, logs).
+   * Unset → in production trust proxies on private/loopback networks (Traefik on
+   * the Docker network in Dokploy); elsewhere trust none.
+   * Accepts true/false or a comma-separated IP/CIDR list (proxy-addr names such
+   * as "loopback,uniquelocal" work too).
+   */
+  TRUST_PROXY: z.string().optional(),
   AI_SERVICE_URL: z.string().url().default('http://localhost:4100'),
   AI_SERVICE_TOKEN: z.string().min(16),
   /** Comma-separated admin emails (case-insensitive). */
@@ -98,11 +106,29 @@ if (!parsedEnv.success) {
   process.exit(1);
 }
 
+function parseTrustProxy(raw: string | undefined, nodeEnv: string): boolean | string {
+  const value = raw?.trim();
+  if (!value) return nodeEnv === 'production' ? 'loopback,linklocal,uniquelocal' : false;
+  if (value === 'true') return true;
+  if (value === 'false' || value === '0') return false;
+  return value;
+}
+
 const adminEmails = parsedEnv.data.ADMIN_EMAILS.split(',')
   .map((email) => email.trim().toLowerCase())
   .filter(Boolean);
 
-export const env = { ...parsedEnv.data, ADMIN_EMAILS: adminEmails };
+export const env = {
+  ...parsedEnv.data,
+  ADMIN_EMAILS: adminEmails,
+  TRUST_PROXY: parseTrustProxy(parsedEnv.data.TRUST_PROXY, parsedEnv.data.NODE_ENV),
+};
+
+if (env.NODE_ENV === 'production' && env.CORS_ORIGIN === '*') {
+  console.warn(
+    'CORS_ORIGIN is "*" in production — any website can call the API from a browser. Set it to the UI origin.',
+  );
+}
 
 export const corsOrigins =
   env.CORS_ORIGIN === '*'

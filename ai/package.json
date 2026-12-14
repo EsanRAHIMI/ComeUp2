@@ -1,6 +1,6 @@
 {
   "name": "comeup-ai",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "build": "npm run build:domain && tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test 'src/**/*.test.ts'"
+    "test": "AI_SERVICE_TOKEN=${AI_SERVICE_TOKEN:-test-only-token-0123456789} NODE_ENV=test tsx --test 'src/**/*.test.ts'"
   },
   "dependencies": {
     "@comeup/domain": "file:../shared/domain",

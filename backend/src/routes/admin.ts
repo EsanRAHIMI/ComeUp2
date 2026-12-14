@@ -146,6 +146,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const patch = parseBody(programPatchSchema, request.body);
     const program = await Program.findByIdAndUpdate(params.id, patch, { new: true });
     if (!program) return reply.code(404).send({ message: 'Program not found' });
+    if (patch.isActive) {
+      // A user has at most one active program (same rule as POST /programs/:id/activate).
+      await Program.updateMany({ ownerId: program.ownerId, _id: { $ne: program._id } }, { isActive: false });
+    }
     return { program };
   });
 

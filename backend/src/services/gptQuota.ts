@@ -59,26 +59,49 @@ export async function getQuota(userId: string): Promise<QuotaStatus> {
  * Atomically consume one weekly GPT message for the user.
  * Resets the counter when a new ISO week has started. Returns ok:false when the
  * weekly limit is already reached.
+ *
+ * Each step is a single conditional MongoDB update, so concurrent requests can
+ * never push the counter past the limit (the previous read-modify-write could).
  */
 export async function consumeQuota(userId: string): Promise<{ ok: boolean; quota: QuotaStatus }> {
   const weekStart = startOfWeek();
   const isPremium = await resolveIsPremium(userId);
   const limit = weeklyLimitForPremium(isPremium);
 
-  let usage = await GptUsage.findOne({ userId });
-  if (!usage) {
-    usage = await GptUsage.create({ userId, weekStartDate: weekStart, messageCount: 0 });
-  }
-  if (usage.weekStartDate.getTime() !== weekStart.getTime()) {
-    usage.weekStartDate = weekStart;
-    usage.messageCount = 0;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    // 1. Same week, still under the limit → increment.
+    const incremented = await GptUsage.findOneAndUpdate(
+      { userId, weekStartDate: weekStart, messageCount: { $lt: limit } },
+      { $inc: { messageCount: 1 } },
+      { new: true },
+    );
+    if (incremented) return { ok: true, quota: toStatus(weekStart, incremented.messageCount, isPremium) };
+
+    // 2. Counter belongs to an older week → reset and count this message.
+    const reset = await GptUsage.findOneAndUpdate(
+      { userId, weekStartDate: { $ne: weekStart } },
+      { $set: { weekStartDate: weekStart, messageCount: 1 } },
+      { new: true },
+    );
+    if (reset) return { ok: true, quota: toStatus(weekStart, reset.messageCount, isPremium) };
+
+    // 3. No document yet → create it with this message counted.
+    const existing = await GptUsage.findOneAndUpdate(
+      { userId },
+      { $setOnInsert: { weekStartDate: weekStart, messageCount: 1 } },
+      { upsert: true, new: false },
+    );
+    if (!existing) return { ok: true, quota: toStatus(weekStart, 1, isPremium) };
+
+    // A document exists for this week: limit reached, unless it changed under us.
+    if (
+      existing.weekStartDate.getTime() === weekStart.getTime() &&
+      existing.messageCount >= limit
+    ) {
+      return { ok: false, quota: toStatus(weekStart, existing.messageCount, isPremium) };
+    }
   }
 
-  if (usage.messageCount >= limit) {
-    return { ok: false, quota: toStatus(weekStart, usage.messageCount, isPremium) };
-  }
-
-  usage.messageCount += 1;
-  await usage.save();
-  return { ok: true, quota: toStatus(weekStart, usage.messageCount, isPremium) };
+  const current = await getQuota(userId);
+  return { ok: current.remaining > 0, quota: current };
 }
