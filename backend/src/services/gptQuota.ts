@@ -68,7 +68,7 @@ export async function consumeQuota(userId: string): Promise<{ ok: boolean; quota
   const isPremium = await resolveIsPremium(userId);
   const limit = weeklyLimitForPremium(isPremium);
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     // 1. Same week, still under the limit → increment.
     const incremented = await GptUsage.findOneAndUpdate(
       { userId, weekStartDate: weekStart, messageCount: { $lt: limit } },
@@ -85,12 +85,19 @@ export async function consumeQuota(userId: string): Promise<{ ok: boolean; quota
     );
     if (reset) return { ok: true, quota: toStatus(weekStart, reset.messageCount, isPremium) };
 
-    // 3. No document yet → create it with this message counted.
-    const existing = await GptUsage.findOneAndUpdate(
-      { userId },
-      { $setOnInsert: { weekStartDate: weekStart, messageCount: 1 } },
-      { upsert: true, new: false },
-    );
+    // 3. No document yet → create it with this message counted. Two first-ever
+    // requests can race on the unique userId index: the loser retries the steps above.
+    let existing;
+    try {
+      existing = await GptUsage.findOneAndUpdate(
+        { userId },
+        { $setOnInsert: { weekStartDate: weekStart, messageCount: 1 } },
+        { upsert: true, new: false },
+      );
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) continue;
+      throw error;
+    }
     if (!existing) return { ok: true, quota: toStatus(weekStart, 1, isPremium) };
 
     // A document exists for this week: limit reached, unless it changed under us.
@@ -102,6 +109,7 @@ export async function consumeQuota(userId: string): Promise<{ ok: boolean; quota
     }
   }
 
-  const current = await getQuota(userId);
-  return { ok: current.remaining > 0, quota: current };
+  // Could not record the message after repeated contention: report it as not
+  // consumed rather than claiming success without counting it.
+  return { ok: false, quota: await getQuota(userId) };
 }

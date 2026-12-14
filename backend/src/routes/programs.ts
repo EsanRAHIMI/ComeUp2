@@ -84,10 +84,11 @@ export const programRoutes: FastifyPluginAsync = async (app) => {
     const program = await Program.findOne({ _id: params.id, ownerId: request.user.sub });
     if (!program) return reply.code(404).send({ message: 'Program not found' });
 
-    await Program.updateMany({ ownerId: request.user.sub }, { isActive: false });
-    program.isActive = true;
-    await program.save();
-    return { program };
+    // Clear the others first and never touch this one, so overlapping activations
+    // (user or admin) cannot leave the owner with zero active programs.
+    await Program.updateMany({ ownerId: request.user.sub, _id: { $ne: program._id } }, { isActive: false });
+    const activated = await Program.findByIdAndUpdate(program._id, { isActive: true }, { new: true });
+    return { program: activated };
   });
 
   app.delete('/programs/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
