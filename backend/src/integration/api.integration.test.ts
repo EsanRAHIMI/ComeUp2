@@ -379,6 +379,19 @@ describe('API integration', { skip }, () => {
     assert.equal(over.json().result, 'applied');
     assert.equal((await status(b.token)).status, 'expired');
     assert.equal((await status(a.token)).isPremium, false);
+
+    // First purchase on a fresh account (no subscription fields yet).
+    const c = await register('grace-c@it.example');
+    const fresh = await app.inject({
+      method: 'POST',
+      url: '/api/v1/billing/apple/verify',
+      headers: auth(c.token),
+      payload: {
+        signedTransactionInfo: await appleSign({ ...tx(now + 30 * 86_400_000, now + 4000), originalTransactionId: 'orig-c' }),
+      },
+    });
+    assert.equal(fresh.statusCode, 200, fresh.body);
+    assert.equal((await status(c.token)).isPremium, true);
   });
 
   test('App Store notifications update Premium; stale, forged and foreign ones do not', async () => {
