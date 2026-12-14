@@ -1,5 +1,5 @@
 import { Camera, ImagePlus, Loader2, RefreshCw, Sparkles } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { ApiError, nutritionApi } from '../../api';
 import { openPaywall } from '../../lib/paywallBus';
 import { EmptyState } from '../EmptyState';
@@ -38,6 +38,11 @@ export function PlatePhotoArchive({ date }: Props) {
   // Data is tagged with the date it was loaded for, so switching days shows a loader.
   const [loadedDate, setLoadedDate] = useState<string | null>(null);
   const loading = refreshing || loadedDate !== date;
+  // Latest selected date, so a slow manual reload for an older date can't overwrite it.
+  const currentDate = useRef(date);
+  useEffect(() => {
+    currentDate.current = date;
+  }, [date]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const applyArchive = useCallback(
@@ -61,7 +66,9 @@ export function PlatePhotoArchive({ date }: Props) {
   const loadArchive = useCallback(async () => {
     if (!token) return;
     setRefreshing(true);
-    applyArchive(await fetchArchive(token, date), date);
+    const result = await fetchArchive(token, date);
+    if (currentDate.current === date) applyArchive(result, date);
+    else setRefreshing(false);
   }, [token, date, applyArchive]);
 
   useEffect(() => {

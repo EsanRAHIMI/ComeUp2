@@ -25,8 +25,11 @@ type NotificationPayload = {
 };
 
 export type NotificationOutcome =
-  | { result: 'applied'; userId: string; status: SubscriptionStatus; notificationType: string }
+  | { result: 'applied'; userId: string; userCount: number; status: SubscriptionStatus; notificationType: string }
   | { result: 'ignored'; reason: string; notificationType?: string };
+
+/** Notifications that end access regardless of a running grace period. */
+const TERMINAL_TYPES = new Set(['REFUND', 'REVOKE', 'EXPIRED', 'GRACE_PERIOD_EXPIRED']);
 
 /** Pure mapping from notification type to the resulting entitlement state. */
 export function statusForNotification(
@@ -72,24 +75,38 @@ export async function handleAppleNotification(signedPayload: string): Promise<No
   const transaction = normalizeTransactionPayload(
     await verifyAppleSignedPayload(data.signedTransactionInfo, { skipApiFallback: true }),
   );
-  const status = statusForNotification(type, payload.subtype, transaction.status);
-  if (!status) return { result: 'ignored', reason: 'type does not change entitlement', notificationType: type };
+  const mapped = statusForNotification(type, payload.subtype, transaction.status);
+  if (!mapped) return { result: 'ignored', reason: 'type does not change entitlement', notificationType: type };
 
+  let status: SubscriptionStatus = mapped;
   let expiresAt = transaction.expiresAt;
-  if (status === 'grace' && data.signedRenewalInfo) {
+  // While Apple's billing grace period runs the transaction itself is already past its
+  // expiresDate. Keep grace access for any non-terminal notification in that window
+  // (e.g. DID_CHANGE_RENEWAL_STATUS), not just DID_FAIL_TO_RENEW/GRACE_PERIOD.
+  if ((status === 'grace' || (status === 'expired' && !TERMINAL_TYPES.has(type))) && data.signedRenewalInfo) {
     const renewal = await verifyAppleSignedPayload(data.signedRenewalInfo, { skipApiFallback: true });
     const graceEnd = Number(renewal.gracePeriodExpiresDate ?? 0);
-    if (graceEnd > 0) expiresAt = new Date(graceEnd);
+    if (graceEnd > Date.now()) {
+      status = 'grace';
+      expiresAt = new Date(graceEnd);
+    }
   }
 
   const eventAt = new Date(Number(payload.signedDate ?? Date.now()));
-  // Only apply if this notification is newer than the last one applied (Apple can
-  // deliver out of order and retries), so an old event never overwrites a newer state.
-  const user = await User.findOneAndUpdate(
-    {
-      subscriptionOriginalTransactionId: transaction.originalTransactionId,
-      $or: [{ subscriptionLastEventAt: { $exists: false } }, { subscriptionLastEventAt: { $lte: eventAt } }],
-    },
+  const filter = {
+    subscriptionOriginalTransactionId: transaction.originalTransactionId,
+    // Only apply if this notification is newer than the last state written (by a
+    // notification or by an in-app verify): Apple can deliver out of order and retries.
+    $or: [{ subscriptionLastEventAt: { $exists: false } }, { subscriptionLastEventAt: { $lte: eventAt } }],
+  };
+  // The same Apple subscription can be linked to more than one ComeUp account (e.g. a
+  // restore on a second account), so every linked account gets the new state.
+  const matched = await User.find(filter).select('_id').lean();
+  if (matched.length === 0) {
+    return { result: 'ignored', reason: 'no matching user or stale notification', notificationType: type };
+  }
+  await User.updateMany(
+    { ...filter, _id: { $in: matched.map((u) => u._id) } },
     {
       $set: {
         subscriptionStatus: status,
@@ -98,10 +115,12 @@ export async function handleAppleNotification(signedPayload: string): Promise<No
         subscriptionLastEventAt: eventAt,
       },
     },
-    { new: true },
   );
-  if (!user) {
-    return { result: 'ignored', reason: 'no matching user or stale notification', notificationType: type };
-  }
-  return { result: 'applied', userId: user._id.toString(), status, notificationType: type };
+  return {
+    result: 'applied',
+    userId: matched[0]._id.toString(),
+    userCount: matched.length,
+    status,
+    notificationType: type,
+  };
 }

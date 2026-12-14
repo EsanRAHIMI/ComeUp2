@@ -26,13 +26,51 @@ const verifyBodySchema = z
   );
 
 async function applyEntitlement(userId: string, verified: Awaited<ReturnType<typeof verifyApplePurchase>>) {
+  const current = await User.findById(userId)
+    .select('subscriptionStatus subscriptionExpiresAt subscriptionOriginalTransactionId subscriptionLastEventAt')
+    .lean();
+  if (!current) throw new AppleIapError('User not found', 404, 'USER_NOT_FOUND');
+
+  const signedMs = Number(verified.raw?.signedDate ?? 0);
+  const signedAt = signedMs > 0 ? new Date(signedMs) : new Date();
+  const sameSubscription = current.subscriptionOriginalTransactionId === verified.originalTransactionId;
+  const lastEventAt = current.subscriptionLastEventAt ? new Date(current.subscriptionLastEventAt) : null;
+
+  // A server notification already recorded a newer state for this subscription:
+  // an older signed transaction (e.g. a restore) must not overwrite it.
+  if (sameSubscription && lastEventAt && lastEventAt > signedAt) {
+    const user = await User.findById(userId);
+    if (!user) throw new AppleIapError('User not found', 404, 'USER_NOT_FOUND');
+    return user;
+  }
+
+  let status = verified.status;
+  let expiresAt = verified.expiresAt;
+  // In Apple's billing grace period the transaction is past its expiresDate, but the
+  // webhook granted access until the grace end. Keep it until then.
+  const graceEnd = current.subscriptionExpiresAt ? new Date(current.subscriptionExpiresAt) : null;
+  if (
+    sameSubscription &&
+    status === 'expired' &&
+    current.subscriptionStatus === 'grace' &&
+    graceEnd &&
+    graceEnd.getTime() > Date.now()
+  ) {
+    status = 'grace';
+    expiresAt = graceEnd;
+  }
+
   const user = await User.findByIdAndUpdate(
     userId,
     {
-      subscriptionStatus: verified.status === 'expired' ? 'expired' : verified.status,
-      subscriptionProductId: verified.productId,
-      subscriptionExpiresAt: verified.expiresAt,
-      subscriptionOriginalTransactionId: verified.originalTransactionId,
+      $set: {
+        subscriptionStatus: status,
+        subscriptionProductId: verified.productId,
+        subscriptionExpiresAt: expiresAt,
+        subscriptionOriginalTransactionId: verified.originalTransactionId,
+      },
+      // Notifications signed before this transaction are now stale for this account.
+      $max: { subscriptionLastEventAt: signedAt },
     },
     { new: true },
   );

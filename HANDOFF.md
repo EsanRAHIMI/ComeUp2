@@ -6,7 +6,7 @@
 
 **Status (1.2.0, 2026-12-14):** typecheck clean in all packages; ESLint 0 problems;
 unit tests: backend 87 (+6 opt-in network tests), ai 1, ui 41; backend API integration
-tests: 11 (run with MongoDB, also in CI); all three Docker images build; browser smoke
+tests: 12 (run with MongoDB, also in CI); all three Docker images build; browser smoke
 test (en/fa, user and admin) has no console errors. zod 4, Vite 7, Mongoose 9.
 Action needed outside the code: set the App Store Server Notifications V2 URL
 (`https://gym.najahai.com/api/v1/billing/apple/notifications`) in App Store Connect.

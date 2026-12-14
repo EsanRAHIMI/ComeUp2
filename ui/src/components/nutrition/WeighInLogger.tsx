@@ -1,5 +1,5 @@
 import { Loader2, Plus, RefreshCw, Scale, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, useRef } from 'react';
 import { nutritionApi } from '../../api';
 import { EmptyState } from '../EmptyState';
 import { useApp } from '../../hooks/useApp';
@@ -33,6 +33,11 @@ export function WeighInLogger({ date }: Props) {
   // Data is tagged with the date it was loaded for, so switching days shows a loader.
   const [loadedDate, setLoadedDate] = useState<string | null>(null);
   const loading = refreshing || loadedDate !== date;
+  // Latest selected date, so a slow manual reload for an older date can't overwrite it.
+  const currentDate = useRef(date);
+  useEffect(() => {
+    currentDate.current = date;
+  }, [date]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const applyLogs = useCallback(
@@ -54,7 +59,9 @@ export function WeighInLogger({ date }: Props) {
   const loadLogs = useCallback(async () => {
     if (!token) return;
     setRefreshing(true);
-    applyLogs(await fetchLogs(token, date), date);
+    const result = await fetchLogs(token, date);
+    if (currentDate.current === date) applyLogs(result, date);
+    else setRefreshing(false);
   }, [token, date, applyLogs]);
 
   useEffect(() => {

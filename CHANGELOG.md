@@ -17,12 +17,16 @@ programs, sessions and tokens keep working.
   period, billing retry, refunds and revocations now update the user's Premium status
   without the app being opened. Notifications are matched by
   `originalTransactionId`, and out-of-order (older) notifications are ignored.
+  If a billing grace period is running, Premium is kept until it ends, even when other
+  notifications arrive or the app re-verifies the purchase. A subscription linked to
+  more than one ComeUp account (e.g. restored on a second account) updates all of them.
   To activate it, set this URL as the Production and Sandbox server notification URL
   (Version 2) in App Store Connect:
   `https://gym.najahai.com/api/v1/billing/apple/notifications`.
 - `/billing/status` reports the webhook path.
 - Integration tests for password-reset session revocation, the notifications webhook
-  and partial program updates (11 integration tests in total).
+  (incl. grace period, shared subscriptions, verify/notification ordering) and partial
+  program updates (12 integration tests in total).
 
 ### Security
 - **Signed Apple payloads are now really verified.** The previous JWS check accepted
@@ -30,7 +34,7 @@ programs, sessions and tokens keep working.
   where the App Store Server API was not configured. It also failed on every genuine
   Apple token (`createPublicKey` was called on a key object). The chain is now
   verified up to a pinned Apple Root CA G3 (SHA-256 fingerprint), including Apple's
-  certificate marker OIDs, validity dates and ES256.
+  certificate marker OIDs, validity at the time Apple signed the payload, and ES256.
 - **Password reset signs out every existing session.** Tokens issued before the
   password change are rejected (401). Deleted accounts' tokens are rejected too
   (was 404 on some routes).
@@ -43,6 +47,8 @@ programs, sessions and tokens keep working.
   did not send (e.g. editing a program's name could have wiped its schedule). Partial
   updates now only write the fields present in the request; covered by an integration
   test.
+- Nutrition photo archive / weigh-in log: a slow reload for a previously selected day
+  can no longer leave the panel stuck on its loader.
 
 ### Changed
 - ESLint is clean: the 22 `react-hooks/set-state-in-effect` warnings were fixed in

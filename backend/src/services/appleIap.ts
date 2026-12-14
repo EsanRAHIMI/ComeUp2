@@ -191,7 +191,18 @@ export async function verifyAppleSignedPayload(
   }
 
   try {
-    return await verifyAppleJws(token, { trustedRootSha256: trustedRootOverride() });
+    // Like Apple's own verifier without online revocation checks, the certificates must
+    // be valid when Apple signed the payload (signedDate), not necessarily today, so an
+    // old genuine transaction (restore, delayed retry) still verifies after a cert rolls.
+    // The signature itself is still checked against the pinned Apple root.
+    let signedAt: Date | undefined;
+    try {
+      const claimed = Number((jose.decodeJwt(token) as Record<string, unknown>).signedDate ?? 0);
+      if (Number.isFinite(claimed) && claimed > 0) signedAt = new Date(claimed);
+    } catch {
+      signedAt = undefined;
+    }
+    return await verifyAppleJws(token, { trustedRootSha256: trustedRootOverride(), now: signedAt });
   } catch (error) {
     throw new AppleIapError(
       error instanceof AppleJwsError ? error.message : 'JWS verification failed',

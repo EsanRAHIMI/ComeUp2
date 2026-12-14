@@ -80,14 +80,21 @@ describe('API integration', { skip }, () => {
       .setProtectedHeader({ alg: 'ES256', x5c })
       .sign(leafKey);
 
-  async function notify(type: string, signedDate: number, tx: Record<string, unknown>, subtype?: string) {
+  async function notify(
+    type: string,
+    signedDate: number,
+    tx: Record<string, unknown>,
+    subtype?: string,
+    renewal?: Record<string, unknown>,
+  ) {
     const signedTransactionInfo = await appleSign(tx);
+    const signedRenewalInfo = renewal ? await appleSign(renewal) : undefined;
     const signedPayload = await appleSign({
       notificationType: type,
       subtype,
       notificationUUID: `${type}-${signedDate}`,
       signedDate,
-      data: { bundleId: 'com.najahai.comeup', environment: 'Sandbox', signedTransactionInfo },
+      data: { bundleId: 'com.najahai.comeup', environment: 'Sandbox', signedTransactionInfo, signedRenewalInfo },
     });
     return app.inject({ method: 'POST', url: '/api/v1/billing/apple/notifications', payload: { signedPayload } });
   }
@@ -315,6 +322,63 @@ describe('API integration', { skip }, () => {
     assert.equal(login.statusCode, 200);
     const fresh = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: auth(login.json().token) });
     assert.equal(fresh.statusCode, 200);
+  });
+
+  test('App Store grace period, shared subscriptions and in-app verify ordering', async () => {
+    const a = await register('grace-a@it.example');
+    const b = await register('grace-b@it.example');
+    await User.updateMany({ _id: { $in: [a.user.id, b.user.id] } }, { subscriptionOriginalTransactionId: 'orig-g' });
+    const now = Date.now();
+    const tx = (expiresDate: number, signedDate = now) => ({
+      transactionId: `g-${expiresDate}`,
+      originalTransactionId: 'orig-g',
+      productId: 'comeup_premium_monthly',
+      bundleId: 'com.najahai.comeup',
+      expiresDate,
+      signedDate,
+      environment: 'Sandbox',
+    });
+    const status = async (token: string) =>
+      (await app.inject({ method: 'GET', url: '/api/v1/subscriptions/status', headers: auth(token) })).json();
+    const graceEnd = now + 6 * 86_400_000;
+    const renewal = { originalTransactionId: 'orig-g', gracePeriodExpiresDate: graceEnd, signedDate: now };
+
+    // Billing failed: grace period starts; both linked accounts keep Premium.
+    const fail = await notify('DID_FAIL_TO_RENEW', now, tx(now - 1000), 'GRACE_PERIOD', renewal);
+    assert.equal(fail.json().result, 'applied', fail.body);
+    for (const t of [a.token, b.token]) {
+      const s = await status(t);
+      assert.equal(s.status, 'grace');
+      assert.equal(s.isPremium, true);
+    }
+
+    // A later non-terminal notification during grace must not end access.
+    const pref = await notify('DID_CHANGE_RENEWAL_STATUS', now + 1000, tx(now - 1000), 'AUTO_RENEW_DISABLED', renewal);
+    assert.equal(pref.json().result, 'applied');
+    assert.equal((await status(a.token)).status, 'grace');
+    assert.equal((await status(a.token)).isPremium, true);
+
+    // An in-app verify of the (expired) transaction during grace keeps grace too.
+    const verify = await app.inject({
+      method: 'POST',
+      url: '/api/v1/billing/apple/verify',
+      headers: auth(a.token),
+      payload: { signedTransactionInfo: await appleSign(tx(now - 1000, now + 2000)) },
+    });
+    assert.equal(verify.statusCode, 200, verify.body);
+    assert.equal(verify.json().status, 'grace');
+
+    // A notification signed before that verify is stale for that account only.
+    const late = await notify('EXPIRED', now + 1500, tx(now - 1000));
+    assert.equal(late.json().result, 'applied');
+    assert.equal((await status(a.token)).isPremium, true);
+    assert.equal((await status(b.token)).status, 'expired');
+
+    // Grace period ends: terminal for everyone, even with renewal info present.
+    const over = await notify('GRACE_PERIOD_EXPIRED', now + 3000, tx(now - 1000), undefined, renewal);
+    assert.equal(over.json().result, 'applied');
+    assert.equal((await status(b.token)).status, 'expired');
+    assert.equal((await status(a.token)).isPremium, false);
   });
 
   test('App Store notifications update Premium; stale, forged and foreign ones do not', async () => {
