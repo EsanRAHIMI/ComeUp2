@@ -20,10 +20,8 @@ import { useApp } from '../../hooks/useApp';
 import { useRouter } from '../../hooks/useRouter';
 import { dateInputValue } from '../../lib/format';
 import {
-  confidenceLabel,
   MEAL_STATUS_META,
   nextUnloggedSlot,
-  scoreLabel,
   scoreTone,
   slotMacroSummary,
   waterPct,

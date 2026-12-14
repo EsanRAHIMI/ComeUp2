@@ -144,6 +144,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/admin/programs/:id', guard, async (request, reply) => {
     const params = parseBody(z.object({ id: objectIdSchema }), request.params);
     const patch = parseBody(programPatchSchema, request.body);
+    const target = await Program.findById(params.id).select('ownerId');
+    if (!target) return reply.code(404).send({ message: 'Program not found' });
+    if (patch.isActive) {
+      // One active program per user: clear the others first, then activate this one
+      // (same order as POST /programs/:id/activate, so concurrent calls end with one active).
+      await Program.updateMany({ ownerId: target.ownerId, _id: { $ne: target._id } }, { isActive: false });
+    }
     const program = await Program.findByIdAndUpdate(params.id, patch, { new: true });
     if (!program) return reply.code(404).send({ message: 'Program not found' });
     return { program };

@@ -1,12 +1,14 @@
 # ComeUp — Production Handoff
 
-This release adds GPT‑powered personalized programs, a full profile editor, inline
-program editing, body measurements, weekly reporting, an improved coach‑plan parser,
-a mobile‑first PWA frontend, and crash‑safe workout session tracking.
+> **Current release: see `VERSION` (1.1.0 at the time of writing) and `CHANGELOG.md`.**
+> The sections below were written for the 1.0 handoff and are kept for deployment and
+> index details. For how to cut and verify a release, read `docs/RELEASING.md`.
 
-**Status:** backend, AI service, and UI all type‑check clean; ESLint passes with 0 errors;
-14 unit tests pass (8 session engine, 6 exercise classifier). Not yet built/deployed —
-run the local steps below first.
+**Status (1.1.0, 2026-12-14):** typecheck clean in all packages; ESLint 0 errors
+(22 `set-state-in-effect` warnings); unit tests: backend 73 (+6 opt-in network tests),
+ai 1, ui 41; backend API integration tests: 9 (run with MongoDB, also in CI); all three
+Docker images build. Backend now uses Mongoose 9 / MongoDB driver 7 (needs MongoDB
+server 4.2+, Atlas is fine). New optional backend env var: `TRUST_PROXY`.
 
 ---
 

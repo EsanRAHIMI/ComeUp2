@@ -20,6 +20,11 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+      // React Compiler advisory added in eslint-plugin-react-hooks v7. It flags the
+      // load-on-mount / reset-on-open effects used across the app; those are correct
+      // (just an extra render), so it is a warning to fix incrementally, not a build blocker.
+      // Rules of Hooks and other correctness rules stay errors.
+      'react-hooks/set-state-in-effect': 'warn',
     },
   },
 );

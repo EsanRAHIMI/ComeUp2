@@ -35,8 +35,13 @@ const deleteAccountSchema = z.object({
   password: z.string().min(1),
 });
 
+// Per-IP brute-force protection on credential endpoints (the global limit is 120/min).
+const loginRateLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+const registerRateLimit = { config: { rateLimit: { max: 10, timeWindow: '1 hour' } } };
+const resetRateLimit = { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } };
+
 export const authRoutes: FastifyPluginAsync = async (app) => {
-  app.post('/auth/register', async (request, reply) => {
+  app.post('/auth/register', registerRateLimit, async (request, reply) => {
     const input = parseBody(registerSchema, request.body);
     const existing = await User.exists({ email: input.email.toLowerCase() });
     if (existing) {
@@ -50,7 +55,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return reply.code(201).send({ token, user: publicUser(user) });
   });
 
-  app.post('/auth/login', async (request, reply) => {
+  app.post('/auth/login', loginRateLimit, async (request, reply) => {
     const input = parseBody(loginSchema, request.body);
     const user = await User.findOne({ email: input.email.toLowerCase() }).select('+passwordHash');
     if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
@@ -91,7 +96,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.post('/auth/reset-password', async (request, reply) => {
+  app.post('/auth/reset-password', resetRateLimit, async (request, reply) => {
     const input = parseBody(resetPasswordSchema, request.body);
     try {
       await resetPasswordWithToken(input.token, input.password);

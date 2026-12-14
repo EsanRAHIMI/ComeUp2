@@ -1,6 +1,6 @@
 {
   "name": "comeup-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,9 @@
     "build": "npm run build:domain && tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test 'src/**/*.test.ts'"
+    "test": "tsx --test 'src/**/*.test.ts'",
+    "test:network": "RUN_NETWORK_TESTS=1 tsx --test 'src/**/*.test.ts'",
+    "test:integration": "tsx --test --test-concurrency=1 'src/integration/*.test.ts'"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.758.0",
@@ -23,13 +25,12 @@
     "dotenv": "^16.4.7",
     "fastify": "^5.2.1",
     "jose": "^5.10.0",
-    "mongoose": "^8.10.1",
-    "nodemailer": "^9.0.3",
+    "mongoose": "^9.13.4",
+    "nodemailer": "^10.6.7",
     "zod": "^3.24.2"
   },
   "devDependencies": {
     "@types/node": "^22.13.5",
-    "@types/nodemailer": "^8.0.1",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3"
   },

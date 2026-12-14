@@ -14,6 +14,9 @@ RUN npm ci
 FROM deps AS build
 ARG VITE_API_URL
 ENV VITE_API_URL=$VITE_API_URL
+# Optional: short commit shown in the Profile version tooltip (version itself comes from package.json).
+ARG VITE_GIT_SHA=""
+ENV VITE_GIT_SHA=$VITE_GIT_SHA
 COPY ui/ ./
 RUN npm run build
 

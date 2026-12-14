@@ -40,11 +40,18 @@ export function AdminView() {
     } finally {
       setBusy(false);
     }
-  }, [token, user, tab, search, notify]);
+  }, [token, user, tab, search, notify, fa.admin.loadFailed]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Hooks must run in the same order on every render, so this stays above the
+  // early return below (it used to be declared after it — a Rules of Hooks violation).
+  const refreshMedia = useCallback(async () => {
+    if (!token) return;
+    setMedia(await adminApi.exerciseMedia(token));
+  }, [token]);
 
   if (!user?.isAdmin) return null;
 
@@ -61,11 +68,6 @@ export function AdminView() {
     notify(fa.admin.programDeleted, 'success');
     void load();
   }
-
-  const refreshMedia = useCallback(async () => {
-    if (!token) return;
-    setMedia(await adminApi.exerciseMedia(token));
-  }, [token]);
 
   return (
     <div className="view-stack admin-view">

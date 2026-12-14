@@ -26,6 +26,7 @@ Production deployment: [https://gym.najahai.com](https://gym.najahai.com)
 - [Local Development](#local-development)
 - [Docker](#docker)
 - [Production Deployment (Dokploy)](#production-deployment-dokploy)
+- [Versioning & Releases](#versioning--releases)
 - [Testing](#testing)
 - [Roadmap Notes](#roadmap-notes)
 
@@ -530,7 +531,10 @@ All application files live under a single bucket prefix (`AWS_S3_PREFIX`, defaul
 | OpenAI keys | Only in `ai` service environment |
 | Passwords | bcrypt (12 rounds); reset tokens hashed at rest |
 | HTTP hardening | Helmet on backend and ai |
-| Rate limits | Global 120 req/min; forgot-password 5/15 min; plate generate 10/15 min per user |
+| Rate limits | Global 120 req/min per client IP; login 10/min; register 10/hour; reset-password 10/15 min; forgot-password 5/15 min; plate generate 10/15 min per user |
+| Client IP behind proxy | `TRUST_PROXY` (default in production: trust proxies on private/loopback networks, i.e. Traefik in Dokploy) |
+| Share codes | Generated with `crypto.randomBytes` (not `Math.random`) |
+| Error responses | Validation → 400 with issues; unexpected errors → generic 500 (no internal messages leaked) |
 | Uploads | MIME whitelist; 8 MB max |
 | CORS | Configurable origins (`CORS_ORIGIN`); credentials enabled |
 | S3 | Private objects; authenticated proxy for downloads |
@@ -559,7 +563,8 @@ All application files live under a single bucket prefix (`AWS_S3_PREFIX`, defaul
 | `JWT_SECRET` | Yes | ≥ 32 characters |
 | `AI_SERVICE_TOKEN` | Yes | ≥ 16 characters; must match `ai` |
 | `AI_SERVICE_URL` | Yes | e.g. `http://localhost:4100` |
-| `CORS_ORIGIN` | Yes | Comma-separated origins |
+| `CORS_ORIGIN` | Yes | Comma-separated origins (a warning is logged if `*` in production) |
+| `TRUST_PROXY` | No | Proxies trusted for client IP. Unset → `loopback,linklocal,uniquelocal` in production, none otherwise. `true`/`false` or IP/CIDR list |
 | `ADMIN_EMAILS` | No | Comma-separated admin emails |
 | `FRONTEND_URL` | No | Password reset links |
 | `SMTP_*`, `EMAIL_FROM` | No | Email delivery |
@@ -739,19 +744,46 @@ Keep the AI service on a private network when Dokploy allows it. Do **not** set 
 - [ ] S3 IAM credentials scoped to `gym/*` prefix
 - [ ] GPT and image API keys only on the `ai` service
 - [ ] CORS limited to the production frontend origin
+- [ ] After deploy: `GET /api/health` shows the new `version` and Profile shows the same `vX.Y.Z` (see `docs/RELEASING.md`)
+
+---
+
+## Versioning & Releases
+
+ComeUp uses [Semantic Versioning](https://semver.org). The **single source of truth is the root `VERSION` file**; `node scripts/version.mjs` copies it into every `package.json` / `package-lock.json` and CI fails if they drift.
+
+- **UI:** Vite reads `ui/package.json` at build time and injects it (`__APP_VERSION__`). It is shown small at the bottom-left of the **Profile** page as `vX.Y.Z`; hovering/long-press shows the build time and commit (`VITE_GIT_SHA` build arg, optional).
+- **Backend / AI:** `GET /api/health` and the ai `/health` return `"version"`.
+- **Bump:** `node scripts/version.mjs bump patch|minor|major`, add a `CHANGELOG.md` entry, commit. Full checklist: [`docs/RELEASING.md`](docs/RELEASING.md).
 
 ---
 
 ## Testing
 
-| Location | Command | Coverage |
-|----------|---------|----------|
-| `backend/src/services/exerciseDictionary.test.ts` | `cd backend && npm test` | Exercise classification |
-| `backend/src/services/exerciseGifSearch.test.ts` | `cd backend && npm test` | GIF search ranking |
-| `ui/src/lib/sessionEngine.test.ts` | `cd ui && npm test` | Session state machine |
-| `ai/src/services/nutritionPlateImage.test.ts` | `cd ai && npm test` | Plate image prompt builder |
+Run everything from the repo root in this order (CI runs the same steps — see `.github/workflows/ci.yml`):
 
-There is no bundled E2E or CI pipeline in this repository yet.
+```bash
+node scripts/version.mjs check                 # VERSION and every package.json agree
+cd shared/domain && npm ci && npm run build && cd ../..
+cd backend && npm ci && npm run typecheck && npm test && npm run build && cd ..
+cd ai && npm ci && npm run typecheck && npm test && npm run build && cd ..
+cd ui && npm ci && npm run typecheck && npm run lint && npm test && npm run build && cd ..
+
+# Backend API integration tests (real Fastify app + real MongoDB, throwaway database):
+docker run -d --rm -p 27017:27017 --name comeup-test-mongo mongo:7
+cd backend && TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm run test:integration
+```
+
+| Suite | Command | Covers |
+|-------|---------|--------|
+| Backend unit | `cd backend && npm test` | Exercise dictionary, GIF ranking, nutrition targets/score, day status, calendar report, premium, profile update, User model |
+| Backend network (opt-in) | `cd backend && npm run test:network` | Live GIF search against fitnessprogramer.com / GitHub (needs internet; not run in CI) |
+| Backend integration (opt-in) | `cd backend && TEST_MONGODB_URI=… npm run test:integration` | Auth, validation → 400, program ownership/share/import (schedule kept), workout sessions, AI-service failure handling, atomic GPT quota under concurrency, account deletion, login rate limit. Uses a `comeup_it_*` database and drops it; refuses any other name |
+| AI unit | `cd ai && npm test` | Plate-image prompt builder |
+| UI unit | `cd ui && npm test` | Session engine, calendar, nutrition UI helpers, profile hints, rest sound, app version formatting |
+| Lint | `cd ui && npm run lint` | 0 errors required. `react-hooks/set-state-in-effect` is a warning (React Compiler advisory, fix incrementally) |
+
+There is no browser E2E suite in the repo yet; releases are smoke-tested manually (see `docs/RELEASING.md`).
 
 ---
 

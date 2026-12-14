@@ -228,6 +228,7 @@ export const ar: UiCopy = {
     permanentlyDelete: 'حذف نهائي',
     couldNotDelete: 'تعذر حذف الحساب',
     signOut: 'تسجيل الخروج',
+    appVersion: 'إصدار التطبيق',
   },
 
   nutrition: {

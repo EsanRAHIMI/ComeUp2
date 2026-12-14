@@ -61,7 +61,7 @@ export function HistoryView() {
     return () => {
       cancelled = true;
     };
-  }, [token, notify]);
+  }, [token, notify, fa.historyExtra.couldNotLoad]);
 
   useEffect(() => {
     if (!token) return;

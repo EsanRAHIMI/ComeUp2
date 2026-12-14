@@ -6,9 +6,7 @@ import {
   DEFAULT_LOCALE,
   LOCALE_STORAGE_KEY,
   isLocale,
-  isRtl,
   localeDirection,
-  localeToBcp47,
   type Locale,
 } from './types';
 

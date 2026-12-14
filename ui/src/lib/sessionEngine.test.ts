@@ -78,7 +78,6 @@ test('toggleSet marks then clears a set', () => {
 test('completed sets persist across exercise navigation', () => {
   let s = createSession('p1', 0);
   const exA = makeExercise({ name: 'Squat' });
-  const exB = makeExercise({ name: 'Press', _id: 'bbbbbbbbbbbbbbbbbbbbbbbb' });
   s = toggleSet(s, 0, exA, 1, '2020-01-01T00:00:00.000Z');
   s = toggleSet(s, 0, exA, 2, '2020-01-01T00:00:30.000Z');
   s = { ...s, currentIndex: 1 };

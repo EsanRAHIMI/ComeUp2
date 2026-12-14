@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Version is consistent
+        run: node scripts/version.mjs check
+
+      - name: Shared domain package
+        working-directory: shared/domain
+        run: npm ci && npm run build
+
+      - name: Install
+        run: |
+          (cd backend && npm ci)
+          (cd ai && npm ci)
+          (cd ui && npm ci)
+
+      - name: Typecheck
+        run: |
+          (cd backend && npm run typecheck)
+          (cd ai && npm run typecheck)
+          (cd ui && npm run typecheck)
+
+      - name: Lint (UI)
+        working-directory: ui
+        run: npm run lint
+
+      - name: Unit tests
+        run: |
+          (cd backend && npm test)
+          (cd ai && npm test)
+          (cd ui && npm test)
+
+      - name: Backend integration tests (MongoDB)
+        working-directory: backend
+        env:
+          TEST_MONGODB_URI: mongodb://127.0.0.1:27017
+        run: npm run test:integration
+
+      - name: Production builds
+        env:
+          VITE_API_URL: /api
+          VITE_GIT_SHA: ${{ github.sha }}
+        run: |
+          (cd backend && npm run build)
+          (cd ai && npm run build)
+          (cd ui && npm run build)
