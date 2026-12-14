@@ -7,6 +7,7 @@ import {
   appleIapDevGrantEnabled,
   verifyApplePurchase,
 } from '../services/appleIap.js';
+import { handleAppleNotification } from '../services/appleNotifications.js';
 import { publicUser } from '../utils/publicUser.js';
 import { userIsPremium } from '../utils/premium.js';
 import { parseBody } from '../utils/schemas.js';
@@ -83,8 +84,8 @@ export const billingRoutes: FastifyPluginAsync = async (app) => {
     return {
       ...entitlementPayload(user),
       configured: appleIapCredentialsConfigured() || appleIapDevGrantEnabled(),
-      /** App Store Server Notifications V2 — deferred. */
-      notificationsWebhook: 'TODO',
+      /** App Store Server Notifications V2 endpoint (configure in App Store Connect). */
+      notificationsWebhook: '/api/v1/billing/apple/notifications',
     };
   });
 
@@ -99,16 +100,25 @@ export const billingRoutes: FastifyPluginAsync = async (app) => {
   app.post('/subscriptions/apple/verify', { preHandler: [app.authenticate] }, verifyHandler);
   app.post('/subscriptions/apple/restore', { preHandler: [app.authenticate] }, verifyHandler);
 
-  // Stub for App Store Server Notifications V2 — implement later.
-  app.post('/billing/apple/notifications', async (request, reply) => {
-    request.log.info(
-      { bodyKeys: Object.keys((request.body as object) ?? {}) },
-      'Apple ASN V2 stub (not processed)',
-    );
-    return reply.code(202).send({
-      ok: true,
-      message: 'Server Notifications V2 webhook stub — not yet processed',
-      code: 'NOTIFICATIONS_TODO',
-    });
-  });
+  // App Store Server Notifications V2. Configure this URL in App Store Connect:
+  //   https://<host>/api/v1/billing/apple/notifications
+  // Unauthenticated by design: trust comes from Apple's signature on signedPayload.
+  app.post(
+    '/billing/apple/notifications',
+    { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = parseBody(z.object({ signedPayload: z.string().min(1).max(100_000) }), request.body);
+      try {
+        const outcome = await handleAppleNotification(body.signedPayload);
+        request.log.info({ outcome }, 'Apple server notification processed');
+        return reply.code(200).send({ ok: true, result: outcome.result });
+      } catch (error) {
+        if (error instanceof AppleIapError) {
+          request.log.warn({ code: error.code, message: error.message }, 'Apple server notification rejected');
+          return reply.code(error.status).send({ message: error.message, code: error.code });
+        }
+        throw error;
+      }
+    },
+  );
 };

@@ -7,6 +7,11 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true, select: false },
     passwordResetTokenHash: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },
+    /**
+     * Set whenever the password changes. JWTs issued before this instant are rejected,
+     * so a password reset signs out every existing session. Absent on older users.
+     */
+    passwordChangedAt: { type: Date, select: false },
     age: { type: Number, min: 12, max: 100 },
     height: { type: Number, min: 80, max: 260 },
     weight: { type: Number, min: 25, max: 350 },
@@ -74,6 +79,8 @@ const userSchema = new mongoose.Schema(
     subscriptionProductId: { type: String, trim: true },
     subscriptionExpiresAt: { type: Date },
     subscriptionOriginalTransactionId: { type: String, trim: true, index: true },
+    /** signedDate of the newest App Store notification applied (ignores out-of-order deliveries). */
+    subscriptionLastEventAt: { type: Date },
   },
   { timestamps: true },
 );

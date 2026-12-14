@@ -4,14 +4,15 @@
  * Strategies (in order):
  * 1. Dev grant (NODE_ENV=development + APPLE_IAP_DEV_GRANT=1 only)
  * 2. App Store Server API getTransactionInfo when API credentials are present
- * 3. Local JWS verification of signedTransactionInfo via `jose` + x5c chain
+ * 3. Local JWS verification of signedTransactionInfo (x5c chain pinned to Apple Root CA - G3)
  *
  * Production without credentials: callers should return 503.
  */
-import { createPrivateKey, X509Certificate, createPublicKey } from 'node:crypto';
+import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as jose from 'jose';
 import { env } from '../config/env.js';
+import { AppleJwsError, verifyAppleJws } from './appleJws.js';
 import { isPremiumProductId, type PremiumProductId, type SubscriptionStatus } from '../utils/premium.js';
 
 export type VerifiedAppleTransaction = {
@@ -93,7 +94,7 @@ function mapSubscriptionStatus(payload: Record<string, unknown>): SubscriptionSt
   return 'active';
 }
 
-function normalizeTransactionPayload(payload: Record<string, unknown>): VerifiedAppleTransaction {
+export function normalizeTransactionPayload(payload: Record<string, unknown>): VerifiedAppleTransaction {
   const productId = String(payload.productId ?? '');
   if (!isPremiumProductId(productId)) {
     throw new AppleIapError(`Unsupported productId: ${productId}`, 400, 'INVALID_PRODUCT');
@@ -150,63 +151,65 @@ async function fetchTransactionViaServerApi(transactionId: string): Promise<Veri
 }
 
 /**
- * Verify StoreKit 2 JWS using the embedded x5c certificate chain.
- * Validates leaf signature; checks intermediate/root presence when available.
+ * Verify a StoreKit 2 signedTransactionInfo JWS. The x5c chain must be rooted in
+ * Apple Root CA - G3 (pinned) — see appleJws.ts. Previously the chain was only
+ * checked for internal consistency, so a self-signed chain was accepted, and the
+ * key conversion threw for every real token.
  */
 export async function verifySignedTransactionJws(
   signedTransactionInfo: string,
   opts?: { skipApiFallback?: boolean },
 ): Promise<VerifiedAppleTransaction> {
-  const parts = signedTransactionInfo.split('.');
-  if (parts.length !== 3) {
+  return normalizeTransactionPayload(await verifyAppleSignedPayload(signedTransactionInfo, opts));
+}
+
+/** Verify any Apple-signed JWS (transaction, renewal info, notification) and return its payload. */
+export async function verifyAppleSignedPayload(
+  token: string,
+  opts?: { skipApiFallback?: boolean },
+): Promise<Record<string, unknown>> {
+  if (typeof token !== 'string' || token.split('.').length !== 3) {
     throw new AppleIapError('signedTransactionInfo is not a JWS', 400, 'INVALID_JWS');
   }
-
   let header: jose.ProtectedHeaderParameters;
   try {
-    header = jose.decodeProtectedHeader(signedTransactionInfo);
+    header = jose.decodeProtectedHeader(token);
   } catch {
     throw new AppleIapError('Could not decode JWS header', 400, 'INVALID_JWS');
   }
 
-  const x5c = header.x5c;
-  if (!Array.isArray(x5c) || x5c.length === 0) {
-    // No certs in header — fall back to Server API if configured
+  if (!Array.isArray(header.x5c) || header.x5c.length === 0) {
+    // No certs in header — re-fetch the transaction from Apple if configured.
     if (!opts?.skipApiFallback && appleIapCredentialsConfigured()) {
-      const unverified = jose.decodeJwt(signedTransactionInfo) as Record<string, unknown>;
+      const unverified = jose.decodeJwt(token) as Record<string, unknown>;
       const txId = String(unverified.transactionId ?? '');
       if (!txId) throw new AppleIapError('JWS missing transactionId and x5c', 400, 'INVALID_JWS');
-      return fetchTransactionViaServerApi(txId);
+      const fetched = await fetchTransactionViaServerApi(txId);
+      return fetched.raw ?? {};
     }
     throw new AppleIapError('JWS missing x5c certificates', 400, 'INVALID_JWS');
   }
 
   try {
-    const leafPem = `-----BEGIN CERTIFICATE-----\n${x5c[0]}\n-----END CERTIFICATE-----`;
-    const leaf = new X509Certificate(leafPem);
-    const key = createPublicKey(leaf.publicKey);
-
-    // Best-effort chain check: each cert signed by the next
-    for (let i = 0; i < x5c.length - 1; i += 1) {
-      const cert = new X509Certificate(`-----BEGIN CERTIFICATE-----\n${x5c[i]}\n-----END CERTIFICATE-----`);
-      const issuer = new X509Certificate(`-----BEGIN CERTIFICATE-----\n${x5c[i + 1]}\n-----END CERTIFICATE-----`);
-      if (!cert.verify(issuer.publicKey)) {
-        throw new AppleIapError('Apple certificate chain verification failed', 400, 'INVALID_JWS');
-      }
-    }
-
-    const { payload } = await jose.jwtVerify(signedTransactionInfo, key, {
-      algorithms: ['ES256'],
-    });
-    return normalizeTransactionPayload(payload as Record<string, unknown>);
+    return await verifyAppleJws(token, { trustedRootSha256: trustedRootOverride() });
   } catch (error) {
-    if (error instanceof AppleIapError) throw error;
     throw new AppleIapError(
-      error instanceof Error ? error.message : 'JWS verification failed',
+      error instanceof AppleJwsError ? error.message : 'JWS verification failed',
       400,
       'INVALID_JWS',
     );
   }
+}
+
+let testTrustedRoot: string | undefined;
+
+/** Tests only: trust a throwaway root CA. Ignored unless NODE_ENV=test. */
+export function setAppleTrustedRootForTests(sha256: string | undefined) {
+  testTrustedRoot = sha256;
+}
+
+function trustedRootOverride(): string | undefined {
+  return env.NODE_ENV === 'test' ? testTrustedRoot : undefined;
 }
 
 function defaultExpiryForProduct(productId: PremiumProductId): Date {

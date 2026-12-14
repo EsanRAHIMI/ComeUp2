@@ -37,13 +37,15 @@ export async function resetPasswordWithToken(token: string, password: string) {
   const user = await User.findOne({
     passwordResetTokenHash: tokenHash,
     passwordResetExpires: { $gt: new Date() },
-  }).select('+passwordResetTokenHash +passwordResetExpires +passwordHash');
+  }).select('+passwordResetTokenHash +passwordResetExpires +passwordHash +passwordChangedAt');
 
   if (!user) {
     throw new Error('INVALID_OR_EXPIRED_TOKEN');
   }
 
   user.passwordHash = await bcrypt.hash(password, 12);
+  // Invalidate every token issued before now (see plugins/auth.ts).
+  user.passwordChangedAt = new Date();
   user.passwordResetTokenHash = undefined;
   user.passwordResetExpires = undefined;
   await user.save();

@@ -5,7 +5,10 @@
 // Refuses to run against anything but a database whose name starts with "comeup_it_".
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { createHash, createPrivateKey, X509Certificate } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
+import * as jose from 'jose';
 
 const baseUri = process.env.TEST_MONGODB_URI;
 const skip = baseUri ? false : 'set TEST_MONGODB_URI to run integration tests';
@@ -14,6 +17,7 @@ describe('API integration', { skip }, () => {
   let app: FastifyInstance;
   let mongoose: typeof import('mongoose').default;
   let consumeQuota: typeof import('../services/gptQuota.js').consumeQuota;
+  let User: typeof import('../models/User.js').User;
   const dbName = `comeup_it_${Date.now()}_${process.pid}`;
 
   before(async () => {
@@ -31,6 +35,9 @@ describe('API integration', { skip }, () => {
     const { connectDatabase } = await import('../config/database.js');
     const { buildApp } = await import('../app.js');
     ({ consumeQuota } = await import('../services/gptQuota.js'));
+    ({ User } = await import('../models/User.js'));
+    const { setAppleTrustedRootForTests } = await import('../services/appleIap.js');
+    setAppleTrustedRootForTests(testRootSha256);
     await connectDatabase();
     assert.ok(mongoose.connection.name.startsWith('comeup_it_'), 'refusing to use a non-test database');
     await mongoose.connection.syncIndexes();
@@ -46,10 +53,14 @@ describe('API integration', { skip }, () => {
     await mongoose?.disconnect();
   });
 
+  let clientCounter = 0;
   async function register(email: string) {
+    clientCounter += 1;
     const res = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
+      // Distinct client per account so the per-IP register limit (10/hour) isn't hit.
+      remoteAddress: `198.18.0.${clientCounter}`,
       payload: { name: 'Integration User', email, password: 'password123', goal: 'Muscle Gain' },
     });
     assert.equal(res.statusCode, 201, res.body);
@@ -57,6 +68,29 @@ describe('API integration', { skip }, () => {
   }
 
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  // Throwaway signing chain (test/fixtures/apple-test-pki) standing in for Apple's.
+  const pkiDir = new URL('../../test/fixtures/apple-test-pki/', import.meta.url);
+  const pkiPem = (name: string) => readFileSync(new URL(name, pkiDir), 'utf8');
+  const x5c = ['leaf.pem', 'inter.pem', 'root.pem'].map((n) => new X509Certificate(pkiPem(n)).raw.toString('base64'));
+  const testRootSha256 = new X509Certificate(pkiPem('root.pem')).fingerprint256;
+  const leafKey = createPrivateKey(pkiPem('leaf.key'));
+  const appleSign = (payload: Record<string, unknown>) =>
+    new jose.CompactSign(new TextEncoder().encode(JSON.stringify(payload)))
+      .setProtectedHeader({ alg: 'ES256', x5c })
+      .sign(leafKey);
+
+  async function notify(type: string, signedDate: number, tx: Record<string, unknown>, subtype?: string) {
+    const signedTransactionInfo = await appleSign(tx);
+    const signedPayload = await appleSign({
+      notificationType: type,
+      subtype,
+      notificationUUID: `${type}-${signedDate}`,
+      signedDate,
+      data: { bundleId: 'com.najahai.comeup', environment: 'Sandbox', signedTransactionInfo },
+    });
+    return app.inject({ method: 'POST', url: '/api/v1/billing/apple/notifications', payload: { signedPayload } });
+  }
 
   test('health reports the release version and Mongo state', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/health' });
@@ -234,8 +268,81 @@ describe('API integration', { skip }, () => {
       payload: { confirm: 'DELETE', password: 'password123' },
     });
     assert.equal(ok.statusCode, 204);
+    // The deleted account's token is no longer accepted at all.
     const me = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: auth(token) });
-    assert.equal(me.statusCode, 404);
+    assert.equal(me.statusCode, 401);
+  });
+
+  test('password reset signs out existing sessions; new login works', async () => {
+    const { token, user } = await register('reset@it.example');
+    const rawResetToken = 'reset-token-for-integration-test';
+    await User.updateOne(
+      { _id: user.id },
+      {
+        passwordResetTokenHash: createHash('sha256').update(rawResetToken).digest('hex'),
+        passwordResetExpires: new Date(Date.now() + 60_000),
+      },
+    );
+    // The token above was issued in an earlier second than the reset below.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const reset = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/reset-password',
+      payload: { token: rawResetToken, password: 'new-password-456' },
+    });
+    assert.equal(reset.statusCode, 200, reset.body);
+    const old = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: auth(token) });
+    assert.equal(old.statusCode, 401, 'old session must be revoked');
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'reset@it.example', password: 'new-password-456' },
+    });
+    assert.equal(login.statusCode, 200);
+    const fresh = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: auth(login.json().token) });
+    assert.equal(fresh.statusCode, 200);
+  });
+
+  test('App Store notifications update Premium; stale, forged and foreign ones do not', async () => {
+    const { token, user } = await register('premium@it.example');
+    await User.updateOne({ _id: user.id }, { subscriptionOriginalTransactionId: 'orig-1' });
+    const now = Date.now();
+    const tx = (expiresDate: number, extra: Record<string, unknown> = {}) => ({
+      transactionId: `t-${expiresDate}`,
+      originalTransactionId: 'orig-1',
+      productId: 'comeup_premium_monthly',
+      bundleId: 'com.najahai.comeup',
+      expiresDate,
+      environment: 'Sandbox',
+      ...extra,
+    });
+    const status = async () =>
+      (await app.inject({ method: 'GET', url: '/api/v1/subscriptions/status', headers: auth(token) })).json();
+
+    const renew = await notify('DID_RENEW', now, tx(now + 30 * 86_400_000));
+    assert.equal(renew.statusCode, 200, renew.body);
+    assert.equal(renew.json().result, 'applied');
+    assert.equal((await status()).isPremium, true);
+
+    const stale = await notify('EXPIRED', now - 60_000, tx(now - 1000));
+    assert.equal(stale.json().result, 'ignored', 'older notification must not overwrite newer state');
+    assert.equal((await status()).isPremium, true);
+
+    const refund = await notify('REFUND', now + 1000, tx(now + 30 * 86_400_000, { revocationDate: now }));
+    assert.equal(refund.json().result, 'applied');
+    const after = await status();
+    assert.equal(after.isPremium, false);
+    assert.equal(after.status, 'revoked');
+
+    const other = await notify('DID_RENEW', now + 2000, { ...tx(now + 86_400_000), originalTransactionId: 'unknown' });
+    assert.equal(other.json().result, 'ignored');
+
+    const garbage = await app.inject({
+      method: 'POST',
+      url: '/api/v1/billing/apple/notifications',
+      payload: { signedPayload: 'a.b.c' },
+    });
+    assert.equal(garbage.statusCode, 400);
   });
 
   test('login is rate limited per client', async () => {
