@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { type UiCopy } from '../i18n';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 export type AiGenerationStage = {
   id: string;
@@ -21,11 +21,7 @@ export function useAiGenerationStages(active: boolean) {
   const [stageIndex, setStageIndex] = useState(0);
 
   useEffect(() => {
-    if (!active) {
-      setElapsedSec(0);
-      setStageIndex(0);
-      return;
-    }
+    if (!active) return;
 
     const started = Date.now();
     const tick = window.setInterval(() => {
@@ -34,7 +30,12 @@ export function useAiGenerationStages(active: boolean) {
       setStageIndex(Math.min(stages.length - 1, Math.floor((Date.now() - started) / STAGE_MS)));
     }, 250);
 
-    return () => window.clearInterval(tick);
+    return () => {
+      window.clearInterval(tick);
+      // Reset for the next run (cleanup runs when `active` turns false or on unmount).
+      setElapsedSec(0);
+      setStageIndex(0);
+    };
   }, [active, stages.length]);
 
   const progress = active

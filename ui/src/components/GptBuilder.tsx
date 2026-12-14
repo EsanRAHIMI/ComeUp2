@@ -8,7 +8,7 @@ import { DraftPreview } from './DraftPreview';
 import { useApp } from '../hooks/useApp';
 import { useRouter } from '../hooks/useRouter';
 import { profileContextFromUser } from '../lib/aiProfile';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { ChatMessage, GptDraftProgram, GptQuota } from '../types';
 
 

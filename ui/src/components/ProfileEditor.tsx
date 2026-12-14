@@ -1,8 +1,8 @@
 import { Loader2, Save, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useApp } from '../hooks/useApp';
 import { goalLabel, levelLabel } from '../i18n';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type {
   FitnessLevel,
   Gender,
@@ -85,8 +85,12 @@ export function ProfileEditor({ open, onClose }: { open: boolean; onClose: () =>
     user?.preferences?.restCountdownSound !== false,
   );
 
-  useEffect(() => {
-    if (!open || !user) return;
+  // Reload the form from the profile each time the editor opens (or the profile
+  // changes while open) — adjusted during render instead of in an effect.
+  const [syncedFor, setSyncedFor] = useState<typeof user | null>(null);
+  if (!open && syncedFor) setSyncedFor(null);
+  if (open && user && syncedFor !== user) {
+    setSyncedFor(user);
     setName(user.name);
     setGender(user.gender ?? 'undisclosed');
     setAge(user.age?.toString() ?? '');
@@ -112,7 +116,7 @@ export function ProfileEditor({ open, onClose }: { open: boolean; onClose: () =>
     setWalkingValue(user.walkingTarget?.value?.toString() ?? '');
     setMissedBehavior(user.missedWorkoutBehavior ?? 'shift');
     setRestCountdownSound(user.preferences?.restCountdownSound !== false);
-  }, [open, user]);
+  }
 
   if (!open) return null;
 

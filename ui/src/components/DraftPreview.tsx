@@ -1,5 +1,5 @@
 import { levelLabel } from '../i18n';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { GptDraftProgram } from '../types';
 
 export function DraftPreview({ draft }: { draft: GptDraftProgram }) {

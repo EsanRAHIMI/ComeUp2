@@ -1,6 +1,6 @@
 import { MEAL_SLOT_IDS } from '@comeup/domain';
 import type { MealSlotId } from '@comeup/domain';
-import { useT } from '../../i18n/LocaleProvider';
+import { useT } from '../../i18n/useLocale';
 
 type Props = {
   value: MealSlotId;

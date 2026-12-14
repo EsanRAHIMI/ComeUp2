@@ -2,7 +2,7 @@ import { Bot, Dumbbell, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAiGenerationStages } from '../hooks/useAiGenerationStages';
 import { equipmentLabel, goalLabel, levelLabel } from '../i18n';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 export type AiProfileContext = {
   name?: string;
@@ -29,12 +29,13 @@ function formatElapsed(seconds: number) {
 export function AiGeneratingPanel({ active, profile, compact = false }: Props) {
   const fa = useT();
   const { stage, stages, stageIndex, totalStages, elapsedSec, progress } = useAiGenerationStages(active);
-  const [messageVisible, setMessageVisible] = useState(true);
+  // The stage message fades in shortly after each stage change.
+  const [shownStageId, setShownStageId] = useState<string | null>(null);
+  const messageVisible = !active || shownStageId === stage.id;
 
   useEffect(() => {
     if (!active) return;
-    setMessageVisible(false);
-    const t = window.setTimeout(() => setMessageVisible(true), 120);
+    const t = window.setTimeout(() => setShownStageId(stage.id), 120);
     return () => window.clearTimeout(t);
   }, [stage.id, active]);
 

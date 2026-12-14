@@ -10,7 +10,7 @@ import { useApp } from '../hooks/useApp';
 import { useRouter } from '../hooks/useRouter';
 import { getPersistedProgramId } from '../lib/format';
 import type { Program } from '../types';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 function ProgramCardActions({
   program,
@@ -110,13 +110,19 @@ export function ProgramsView() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<Program | null>(null);
 
-  useEffect(() => {
-    if (!programsAction) return;
+  // Apply a deep-link action (e.g. "open GPT builder") once, during render, then clear
+  // it from the router in an effect (the router is another component's state).
+  const [appliedAction, setAppliedAction] = useState<typeof programsAction>(null);
+  if (programsAction !== appliedAction) {
+    setAppliedAction(programsAction);
     if (programsAction === 'gpt') setGptOpen(true);
     if (programsAction === 'quick') setGenOpen(true);
     if (programsAction === 'import') setCreatePanel('share');
     if (programsAction === 'coach') setCreatePanel('coach');
-    clearProgramsAction();
+  }
+
+  useEffect(() => {
+    if (programsAction) clearProgramsAction();
   }, [programsAction, clearProgramsAction]);
 
   function confirmDelete(program: Program) {

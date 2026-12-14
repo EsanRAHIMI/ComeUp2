@@ -2,7 +2,7 @@ import { Crown, Loader2, RefreshCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError, billingApi } from '../api';
 import { useApp } from '../hooks/useApp';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import {
   getProducts,
   isNativeIapPlatform,
@@ -24,14 +24,13 @@ export function PaywallModal({ open, onClose, reason }: Props) {
   const t = useT();
   const { token, user, refreshUser, notify } = useApp();
   const [products, setProducts] = useState<IapProduct[]>([]);
-  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [productsLoaded, setProductsLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const native = isNativeIapPlatform();
 
   useEffect(() => {
     if (!open || !native) return;
     let cancelled = false;
-    setLoadingProducts(true);
     getProducts()
       .then((list) => {
         if (!cancelled) setProducts(list);
@@ -42,7 +41,7 @@ export function PaywallModal({ open, onClose, reason }: Props) {
         }
       })
       .finally(() => {
-        if (!cancelled) setLoadingProducts(false);
+        if (!cancelled) setProductsLoaded(true);
       });
     return () => {
       cancelled = true;
@@ -183,7 +182,7 @@ export function PaywallModal({ open, onClose, reason }: Props) {
               </p>
             ) : null}
 
-            {loadingProducts && native ? (
+            {!productsLoaded && native ? (
               <p className="field__hint">
                 <Loader2 size={14} className="spin" /> {t.premium.loadingPrices}
               </p>

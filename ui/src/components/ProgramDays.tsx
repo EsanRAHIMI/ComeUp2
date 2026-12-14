@@ -1,12 +1,12 @@
 import { getT } from '../i18n';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { Exercise, Program } from '../types';
 import { ExerciseListRow } from './ExerciseListRow';
 
 type DayGroup = { day: number; title: string; exercises: Exercise[] };
 
 /** Group a program's exercises by training day (from week-1 schedule), with a flat fallback. */
-export function groupByDay(program: Program): DayGroup[] {
+function groupByDay(program: Program): DayGroup[] {
   const fa = getT();
   const week1 = (program.schedule ?? []).filter((s) => s.week === 1);
   if (week1.length) {

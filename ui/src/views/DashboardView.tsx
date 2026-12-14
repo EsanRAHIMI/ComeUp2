@@ -28,7 +28,7 @@ import { missingProfileHints, profilePromptText } from '../lib/profileHints';
 import { programKey } from '../lib/sessionEngine';
 import { readJSON, STORAGE_KEYS, writeJSON } from '../lib/storage';
 import { goalLabel } from '../i18n';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { DailyReport, ReportOverview, WeeklyReport } from '../types';
 
 export function DashboardView() {

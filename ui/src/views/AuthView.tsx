@@ -3,7 +3,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { authApi } from '../api';
 import { useApp } from '../hooks/useApp';
 import { goalLabel, levelLabel } from '../i18n';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { AuthMode } from '../types';
 
 function readResetTokenFromUrl() {

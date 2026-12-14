@@ -1,6 +1,6 @@
 import { Dumbbell, Flame, Target } from 'lucide-react';
 import type { DailyMedal } from '../types';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 const ICONS = {
   workout: Dumbbell,

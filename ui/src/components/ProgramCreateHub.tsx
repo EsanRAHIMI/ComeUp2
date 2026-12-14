@@ -1,6 +1,6 @@
 import { Bot, ChevronRight, ClipboardList, Share2, Sparkles } from 'lucide-react';
 import { useEffect, useState, type RefObject } from 'react';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import { CoachPlanImporter } from './CoachPlanImporter';
 import { ShareCodeImport } from './ShareCodeImport';
 
@@ -61,10 +61,15 @@ export function ProgramCreateHub({ onAiCoach, onQuickGenerate, panel, onPanelCha
     },
   ];
   const [highlightShare, setHighlightShare] = useState(false);
+  // Briefly highlight the share-code panel whenever it is opened.
+  const [prevPanel, setPrevPanel] = useState(panel);
+  if (panel !== prevPanel) {
+    setPrevPanel(panel);
+    if (panel === 'share') setHighlightShare(true);
+  }
 
   useEffect(() => {
     if (panel !== 'share') return;
-    setHighlightShare(true);
     const t = window.setTimeout(() => {
       document.getElementById('share-code-import')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       shareInputRef?.current?.focus();

@@ -194,6 +194,20 @@ describe('API integration', { skip }, () => {
     assert.equal(copy.schedule.length, 1);
     assert.equal(copy.schedule[0].title, 'Push');
     assert.equal(copy.isActive, false);
+
+    // A partial PATCH must only touch the fields sent (no defaults filled in).
+    const patch = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/programs/${programId}`,
+      headers: auth(owner.token),
+      payload: { name: 'PPL renamed' },
+    });
+    assert.equal(patch.statusCode, 200, patch.body);
+    const patched = patch.json().program;
+    assert.equal(patched.name, 'PPL renamed');
+    assert.equal(patched.schedule.length, 1, 'schedule must survive a partial update');
+    assert.equal(patched.daysPerWeek, 3);
+    assert.equal(patched.exercises.length, 1);
   });
 
   test('workout session: start and complete', async () => {

@@ -1,7 +1,7 @@
 import { Loader2, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { buildApiUrl } from '../../api/client';
-import { useT } from '../../i18n/LocaleProvider';
+import { useT } from '../../i18n/useLocale';
 
 type Props = {
   path: string;
@@ -12,19 +12,19 @@ type Props = {
 
 export function NutritionAuthImage({ path, token, alt = '', className }: Props) {
   const t = useT();
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
+  // Result is tagged with the request it belongs to; anything else means "loading".
+  const requestKey = `${path}|${token}|${reloadKey}`;
+  const [result, setResult] = useState<{ key: string; src: string | null; failed: boolean } | null>(null);
+  const current = result?.key === requestKey ? result : null;
+  const loading = current === null;
+  const src = current?.src ?? null;
+  const failed = current?.failed ?? false;
 
   useEffect(() => {
     let objectUrl: string | null = null;
     let cancelled = false;
     const controller = new AbortController();
-
-    setLoading(true);
-    setFailed(false);
-    setSrc(null);
 
     void (async () => {
       try {
@@ -33,18 +33,16 @@ export function NutritionAuthImage({ path, token, alt = '', className }: Props) 
           signal: controller.signal,
         });
         if (!response.ok || cancelled) {
-          if (!cancelled) setFailed(true);
+          if (!cancelled) setResult({ key: requestKey, src: null, failed: true });
           return;
         }
         const blob = await response.blob();
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
-        setSrc(objectUrl);
+        setResult({ key: requestKey, src: objectUrl, failed: false });
       } catch (error) {
         if (cancelled || (error instanceof DOMException && error.name === 'AbortError')) return;
-        setFailed(true);
-      } finally {
-        if (!cancelled) setLoading(false);
+        setResult({ key: requestKey, src: null, failed: true });
       }
     })();
 
@@ -53,7 +51,7 @@ export function NutritionAuthImage({ path, token, alt = '', className }: Props) 
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [path, token, reloadKey]);
+  }, [path, token, requestKey]);
 
   if (loading) {
     return (

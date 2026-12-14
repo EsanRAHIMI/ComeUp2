@@ -1,5 +1,5 @@
 import { Target } from 'lucide-react';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import type { Program } from '../types';
 import { formatSessionDate } from '../lib/format';
 

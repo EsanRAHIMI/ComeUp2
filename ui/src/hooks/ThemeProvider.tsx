@@ -1,14 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { STORAGE_KEYS, writeJSON, readJSON } from '../lib/storage';
-
-type Theme = 'light' | 'dark';
-
-type ThemeValue = {
-  theme: Theme;
-  toggleTheme: () => void;
-};
-
-const ThemeContext = createContext<ThemeValue | null>(null);
+import { ThemeContext, type Theme } from './useTheme';
 
 function initialTheme(): Theme {
   const saved = readJSON<Theme>(STORAGE_KEYS.theme);
@@ -31,10 +23,4 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
-}
-
-export function useTheme() {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) throw new Error('useTheme must be used within ThemeProvider');
-  return ctx;
 }

@@ -59,3 +59,10 @@ export const programInputSchema = z.object({
 export function parseBody<T>(schema: z.ZodSchema<T>, body: unknown): T {
   return schema.parse(body);
 }
+
+/** Drop keys from a parsed partial update that were not present in the raw request body. */
+export function onlyProvidedKeys<T extends Record<string, unknown>>(parsed: T, raw: unknown): Partial<T> {
+  if (!raw || typeof raw !== 'object') return {};
+  const provided = new Set(Object.keys(raw as Record<string, unknown>));
+  return Object.fromEntries(Object.entries(parsed).filter(([key]) => provided.has(key))) as Partial<T>;
+}

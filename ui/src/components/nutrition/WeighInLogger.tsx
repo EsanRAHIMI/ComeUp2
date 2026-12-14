@@ -4,12 +4,21 @@ import { nutritionApi } from '../../api';
 import { EmptyState } from '../EmptyState';
 import { useApp } from '../../hooks/useApp';
 import type { MealSlotId, NutritionWeighLog } from '@comeup/domain';
-import { useT } from '../../i18n/LocaleProvider';
+import { useT } from '../../i18n/useLocale';
 import { NutritionMealSlotField } from './NutritionMealSlotField';
 
 type Props = {
   date: string;
 };
+
+async function fetchLogs(token: string, date: string) {
+  try {
+    const result = await nutritionApi.logs(token, date);
+    return { ok: true as const, logs: result.logs };
+  } catch (error) {
+    return { ok: false as const, message: error instanceof Error ? error.message : undefined };
+  }
+}
 
 export function WeighInLogger({ date }: Props) {
   const t = useT();
@@ -20,27 +29,44 @@ export function WeighInLogger({ date }: Props) {
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [logs, setLogs] = useState<NutritionWeighLog[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  // Data is tagged with the date it was loaded for, so switching days shows a loader.
+  const [loadedDate, setLoadedDate] = useState<string | null>(null);
+  const loading = refreshing || loadedDate !== date;
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const applyLogs = useCallback(
+    (result: Awaited<ReturnType<typeof fetchLogs>>, forDate: string) => {
+      if (result.ok) {
+        setLogs(result.logs);
+        setLoadError(null);
+      } else {
+        setLogs([]);
+        setLoadError(result.message ?? t.nutrition.couldNotLoadLogs);
+      }
+      setLoadedDate(forDate);
+      setRefreshing(false);
+    },
+    [t.nutrition.couldNotLoadLogs],
+  );
+
+  /** Re-fetch after adding or deleting an entry. */
   const loadLogs = useCallback(async () => {
     if (!token) return;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const result = await nutritionApi.logs(token, date);
-      setLogs(result.logs);
-    } catch (error) {
-      setLogs([]);
-      setLoadError(error instanceof Error ? error.message : t.nutrition.couldNotLoadLogs);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, date, t.nutrition.couldNotLoadLogs]);
+    setRefreshing(true);
+    applyLogs(await fetchLogs(token, date), date);
+  }, [token, date, applyLogs]);
 
   useEffect(() => {
-    void loadLogs();
-  }, [loadLogs]);
+    if (!token) return;
+    let cancelled = false;
+    fetchLogs(token, date).then((result) => {
+      if (!cancelled) applyLogs(result, date);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, date, applyLogs]);
 
   const mealCount = useMemo(() => new Set(logs.map((log) => log.mealSlot)).size, [logs]);
   const totalGrams = useMemo(

@@ -1,5 +1,5 @@
 import { ImageOff, Loader2, Pencil, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { adminApi, ApiError } from '../api';
 import { fallbackExerciseImage } from '../lib/exerciseImages';
 import type { Exercise } from '../types';
@@ -94,9 +94,14 @@ export function AdminMediaPanel({ token, data, busy, onRefresh, notify }: Props)
   const [saving, setSaving] = useState(false);
   const [findingKey, setFindingKey] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (data.withoutImage.length > 0) setSection('missing');
-  }, [data.withoutImage.length]);
+  // When the number of exercises without an image changes (e.g. after a refresh),
+  // jump to that list. Adjusting state during render avoids an extra effect pass.
+  const missingCount = data.withoutImage.length;
+  const [seenMissingCount, setSeenMissingCount] = useState(missingCount);
+  if (missingCount !== seenMissingCount) {
+    setSeenMissingCount(missingCount);
+    if (missingCount > 0) setSection('missing');
+  }
 
   const filteredWithImage = useMemo(() => filterItems(data.withImage, search, groupFilter), [data.withImage, search, groupFilter]);
   const filteredWithoutImage = useMemo(

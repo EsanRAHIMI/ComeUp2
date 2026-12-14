@@ -1,7 +1,7 @@
 import { Loader2, Save, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useApp } from '../hooks/useApp';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 import { getPersistedProgramId } from '../lib/format';
 import type { Exercise, Program, ScheduleEntry } from '../types';
 

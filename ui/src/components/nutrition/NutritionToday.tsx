@@ -26,7 +26,7 @@ import {
   slotMacroSummary,
   waterPct,
 } from '../../lib/nutritionUi';
-import { useT } from '../../i18n/LocaleProvider';
+import { useT } from '../../i18n/useLocale';
 import { missingProfileHints } from '../../lib/profileHints';
 import type {
   HabitEntry,
@@ -45,6 +45,31 @@ const emptyDraft: DetailDraft = { proteinG: '', carbsG: '', fatG: '', grams: '',
 function numOrUndefined(value: string) {
   const n = Number(value);
   return value.trim() === '' || Number.isNaN(n) ? undefined : n;
+}
+
+type TodayData = {
+  target: NutritionTargetInfo | null;
+  logs: MealLogEntry[];
+  habit: HabitEntry | null;
+  score: NutritionDayScore | null;
+};
+
+/** Load everything the Today dashboard needs; null when the request fails (cards degrade). */
+async function fetchToday(token: string, today: string): Promise<TodayData | null> {
+  try {
+    const [targetRes, logsRes, habitRes] = await Promise.all([
+      nutritionApi.target(token),
+      nutritionApi.mealLogs(token, today),
+      nutritionApi.habits(token, today),
+    ]);
+    const score =
+      targetRes.target?.status === 'accepted'
+        ? ((await nutritionApi.score(token, today, today)).days[0] ?? null)
+        : null;
+    return { target: targetRes.target, logs: logsRes.logs, habit: habitRes.habit, score };
+  } catch {
+    return null;
+  }
 }
 
 export function NutritionToday() {
@@ -85,33 +110,32 @@ export function NutritionToday() {
   const [targetDraft, setTargetDraft] = useState({ protein: '', carbs: '', fat: '', water: '' });
   const [waterBusy, setWaterBusy] = useState(false);
 
+  const applyToday = useCallback((data: TodayData | null) => {
+    if (data) {
+      setTarget(data.target);
+      setLogs(data.logs);
+      setHabit(data.habit);
+      setScore(data.score);
+    }
+    setLoading(false);
+  }, []);
+
+  /** Re-fetch after a user action (meal logged, target changed, …). */
   const load = useCallback(async () => {
     if (!token) return;
-    try {
-      const [targetRes, logsRes, habitRes] = await Promise.all([
-        nutritionApi.target(token),
-        nutritionApi.mealLogs(token, today),
-        nutritionApi.habits(token, today),
-      ]);
-      setTarget(targetRes.target);
-      setLogs(logsRes.logs);
-      setHabit(habitRes.habit);
-      if (targetRes.target?.status === 'accepted') {
-        const scoreRes = await nutritionApi.score(token, today, today);
-        setScore(scoreRes.days[0] ?? null);
-      } else {
-        setScore(null);
-      }
-    } catch {
-      /* individual cards degrade below */
-    } finally {
-      setLoading(false);
-    }
-  }, [token, today]);
+    applyToday(await fetchToday(token, today));
+  }, [token, today, applyToday]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!token) return;
+    let cancelled = false;
+    fetchToday(token, today).then((data) => {
+      if (!cancelled) applyToday(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, today, applyToday]);
 
   if (loading) {
     return (

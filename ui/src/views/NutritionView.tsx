@@ -1,5 +1,5 @@
 import { CalendarDays, Camera, ClipboardList, Loader2, RefreshCw, Scale, Sun } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { nutritionApi } from '../api';
 import { EmptyState } from '../components/EmptyState';
 import { MealPlanPanel } from '../components/nutrition/MealPlanPanel';
@@ -9,7 +9,7 @@ import { WeighInLogger } from '../components/nutrition/WeighInLogger';
 import { useApp } from '../hooks/useApp';
 import { dateInputValue } from '../lib/format';
 import type { NutritionPlan } from '@comeup/domain';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 type Tab = 'today' | 'plan' | 'log' | 'photos';
 
@@ -49,9 +49,10 @@ export function NutritionView() {
     }
   }, [token, notify, t.nutrition.couldNotLoadPlan]);
 
-  useEffect(() => {
-    if (tab !== 'today' && !planLoaded && !planLoading) void loadPlan();
-  }, [tab, planLoaded, planLoading, loadPlan]);
+  function selectTab(next: Tab) {
+    setTab(next);
+    if (next !== 'today' && !planLoaded && !planLoading) void loadPlan();
+  }
 
   const legacyNeedsPlan = tab === 'plan';
 
@@ -83,7 +84,7 @@ export function NutritionView() {
               role="tab"
               aria-selected={tab === id}
               className={`chip-toggle__item ${tab === id ? 'is-on' : ''}`}
-              onClick={() => setTab(id)}
+              onClick={() => selectTab(id)}
             >
               <span className="nutrition-view__tab-label">
                 <Icon size={15} aria-hidden />

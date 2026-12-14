@@ -7,7 +7,7 @@ import { useApp } from '../hooks/useApp';
 import { useRouter } from '../hooks/useRouter';
 import { useTheme } from '../hooks/useTheme';
 import { genderLabel, nutritionPrefLabel, goalLabel, levelLabel, LOCALES } from '../i18n';
-import { useT, useLocale } from '../i18n/LocaleProvider';
+import { useT, useLocale } from '../i18n/useLocale';
 import type { GptQuota } from '../types';
 import { PaywallModal } from '../components/PaywallModal';
 import { APP_VERSION, formatBuildDetails, formatVersionLabel } from '../lib/appVersion';

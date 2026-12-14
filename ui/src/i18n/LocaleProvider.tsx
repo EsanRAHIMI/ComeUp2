@@ -1,8 +1,6 @@
-/** React locale context / hooks. */
+/** Locale provider component (context and hooks: ./useLocale). */
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
@@ -15,21 +13,12 @@ import {
   setLocaleGlobal,
   subscribeLocale,
   type Locale,
-  type UiCopy,
   isLocale,
   localeDirection,
   localeToBcp47,
 } from './index';
 
-type LocaleContextValue = {
-  locale: Locale;
-  t: UiCopy;
-  setLocale: (next: Locale) => void;
-  dir: 'rtl' | 'ltr';
-  bcp47: string;
-};
-
-const LocaleContext = createContext<LocaleContextValue | null>(null);
+import { LocaleContext, type LocaleContextValue } from './useLocale';
 
 export function LocaleProvider({
   children,
@@ -86,23 +75,4 @@ export function LocaleProvider({
   }, [locale]);
 
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
-}
-
-export function useLocale(): LocaleContextValue {
-  const ctx = useContext(LocaleContext);
-  if (!ctx) {
-    const locale = getLocale();
-    return {
-      locale,
-      t: dictFor(locale),
-      setLocale: setLocaleGlobal,
-      dir: localeDirection(locale),
-      bcp47: localeToBcp47(locale),
-    };
-  }
-  return ctx;
-}
-
-export function useT(): UiCopy {
-  return useLocale().t;
 }

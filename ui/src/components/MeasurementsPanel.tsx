@@ -4,7 +4,7 @@ import { measurementsApi } from '../api';
 import { useApp } from '../hooks/useApp';
 import { dateInputValue, formatDate } from '../lib/format';
 import type { Measurement } from '../types';
-import { useT } from '../i18n/LocaleProvider';
+import { useT } from '../i18n/useLocale';
 
 
 function num(value: string) {

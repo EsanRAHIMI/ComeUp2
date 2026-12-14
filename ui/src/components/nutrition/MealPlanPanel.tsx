@@ -7,7 +7,7 @@ import {
   type MealSlotId,
   type NutritionPlan,
 } from '@comeup/domain';
-import { useT } from '../../i18n/LocaleProvider';
+import { useT } from '../../i18n/useLocale';
 
 type Props = {
   plan: NutritionPlan;
