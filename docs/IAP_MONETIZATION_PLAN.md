@@ -173,7 +173,7 @@ Also prepare:
 - [x] StoreKit 2 product fetch + purchase + restore (`@capgo/native-purchases`, `ui/src/lib/iap.ts`)  
 - [x] Backend verify via JWS (`jose`) and/or App Store Server API (`APPLE_IAP_*` env)  
 - [x] Persist entitlement; enforce on GPT quota + plate generate routes  
-- [ ] Webhook / server notifications for renew & expire (**stub** `POST /api/v1/billing/apple/notifications`)  
+- [x] Webhook / server notifications V2 for renew, expire, grace, refund & revoke (`POST /api/v1/billing/apple/notifications`, v1.2.0). Set the URL in App Store Connect.  
 - [x] **No** external payment CTA for digital unlock in iOS UI  
 
 ### Phase C — Paywall UI

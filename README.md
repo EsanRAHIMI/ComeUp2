@@ -109,12 +109,12 @@ The UI container **does not** proxy `/api` in `ui/nginx.conf`. The frontend call
 | Layer | Technology |
 |-------|------------|
 | HTTP server | [Fastify](https://fastify.dev/) `^5.2.1` |
-| Database ODM | [Mongoose](https://mongoosejs.com/) `^8.10.1` |
+| Database ODM | [Mongoose](https://mongoosejs.com/) `^9.13.4` |
 | Auth | `@fastify/jwt` `^10.1.0`, bcryptjs `^3.0.2` |
-| Validation | [Zod](https://zod.dev/) `^3.24.2` |
+| Validation | [Zod](https://zod.dev/) `^4` |
 | File uploads | `@fastify/multipart` |
 | Object storage | `@aws-sdk/client-s3` `^3.758.0` |
-| Email | nodemailer `^9.0.3` (password reset) |
+| Email | nodemailer `^10` (password reset) |
 | Security | `@fastify/helmet`, `@fastify/cors`, `@fastify/rate-limit` |
 
 ### AI service (`ai/`)
@@ -131,7 +131,7 @@ The UI container **does not** proxy `/api` in `ui/nginx.conf`. The frontend call
 | Layer | Technology |
 |-------|------------|
 | Framework | [React](https://react.dev/) `^19.2.3` |
-| Build tool | [Vite](https://vitejs.dev/) `^5.4.21` |
+| Build tool | [Vite](https://vitejs.dev/) `^7` |
 | Icons | lucide-react |
 | PWA | `manifest.webmanifest` + service worker (`public/sw.js`) |
 | Production server | Nginx `1.27-alpine` (Docker) |
@@ -281,7 +281,7 @@ Notes:
 - `capacitor.config` points `webDir` at `dist` — always rebuild before syncing.
 - Camera / photo library usage strings are set in `ui/ios` Info.plist for nutrition plate photos.
 - Sign in with Apple, push, and real form/voice/camera features are **not** implemented in this P0.
-- **IAP / ComeUp Premium (StoreKit):** `@capgo/native-purchases` + backend `/api/v1/billing/*` — see `docs/IAP_MONETIZATION_PLAN.md`. In Xcode, add the **In-App Purchase** capability. Create ASC subscription products `comeup_premium_monthly` / `comeup_premium_yearly` (group `comeup_premium`). Set `APPLE_IAP_*` on the backend (never commit real `.p8` keys).
+- **IAP / ComeUp Premium (StoreKit):** `@capgo/native-purchases` + backend `/api/v1/billing/*` — see `docs/IAP_MONETIZATION_PLAN.md`. In Xcode, add the **In-App Purchase** capability. Create ASC subscription products `comeup_premium_monthly` / `comeup_premium_yearly` (group `comeup_premium`). In App Store Connect → App Information, set the **App Store Server Notifications** URL (Version 2, Production and Sandbox) to `https://gym.najahai.com/api/v1/billing/apple/notifications`. Set `APPLE_IAP_*` on the backend (never commit real `.p8` keys).
 
 ### App Store docs (privacy & monetization)
 
@@ -525,7 +525,8 @@ All application files live under a single bucket prefix (`AWS_S3_PREFIX`, defaul
 
 | Concern | Implementation |
 |---------|----------------|
-| User sessions | JWT (`JWT_SECRET` ≥ 32 chars) |
+| User sessions | JWT (`JWT_SECRET` ≥ 32 chars); every request re-checks the user exists, and tokens issued before a password reset are rejected |
+| App Store payloads | Signed JWS verified up to a pinned Apple Root CA G3 (fingerprint), with Apple marker OIDs; App Store Server Notifications V2 at `POST /api/v1/billing/apple/notifications` |
 | Admin access | Email allowlist (`ADMIN_EMAILS`) after JWT verification |
 | AI service | Shared secret `AI_SERVICE_TOKEN` (≥ 16 chars); not browser-accessible |
 | OpenAI keys | Only in `ai` service environment |

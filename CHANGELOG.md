@@ -4,6 +4,63 @@ All notable changes to ComeUp are recorded here. The project follows
 [Semantic Versioning](https://semver.org); the current version lives in the root
 `VERSION` file (see `docs/RELEASING.md`).
 
+## [1.2.0] — 2026-12-14
+
+Follow-up release to 1.1.0: session security, App Store subscription lifecycle,
+dependency majors and a clean lint. No destructive migrations: two optional user
+fields are added (`passwordChangedAt`, `subscriptionLastEventAt`); existing users,
+programs, sessions and tokens keep working.
+
+### Added
+- **App Store Server Notifications V2 webhook** at
+  `POST /api/v1/billing/apple/notifications` (was a stub). Renewals, expiry, grace
+  period, billing retry, refunds and revocations now update the user's Premium status
+  without the app being opened. Notifications are matched by
+  `originalTransactionId`, and out-of-order (older) notifications are ignored.
+  To activate it, set this URL as the Production and Sandbox server notification URL
+  (Version 2) in App Store Connect:
+  `https://gym.najahai.com/api/v1/billing/apple/notifications`.
+- `/billing/status` reports the webhook path.
+- Integration tests for password-reset session revocation, the notifications webhook
+  and partial program updates (11 integration tests in total).
+
+### Security
+- **Signed Apple payloads are now really verified.** The previous JWS check accepted
+  any self-signed certificate chain, so a forged "purchase" could have been accepted
+  where the App Store Server API was not configured. It also failed on every genuine
+  Apple token (`createPublicKey` was called on a key object). The chain is now
+  verified up to a pinned Apple Root CA G3 (SHA-256 fingerprint), including Apple's
+  certificate marker OIDs, validity dates and ES256.
+- **Password reset signs out every existing session.** Tokens issued before the
+  password change are rejected (401). Deleted accounts' tokens are rejected too
+  (was 404 on some routes).
+- `zod` 3 → 4 (fixes the high-severity memory advisory noted in 1.1.0).
+- `vite` 5 → 7 and `@vitejs/plugin-react` 5 (fixes the dev-server `esbuild`
+  advisories noted in 1.1.0).
+
+### Fixed
+- With zod 4, defaults inside partial schemas would have reset fields that a client
+  did not send (e.g. editing a program's name could have wiped its schedule). Partial
+  updates now only write the fields present in the request; covered by an integration
+  test.
+
+### Changed
+- ESLint is clean: the 22 `react-hooks/set-state-in-effect` warnings were fixed in
+  the components (derived state instead of effect-driven state) and the rule is an
+  error again.
+- Context/hook modules split from their provider components
+  (`hooks/RouterProvider.tsx`, `hooks/ThemeProvider.tsx`, `i18n/useLocale.ts`,
+  `store/appContext.ts`) so React Fast Refresh works reliably in development. No
+  behaviour change.
+
+### Known issues (not fixed in this release)
+- Two program activations landing at the same instant can still leave two active
+  programs; a hard guarantee needs a transaction or a partial unique index (migration).
+- `glob` / `minimatch` moderate advisories remain in UI **dev-only** tooling
+  (`@capacitor/cli`, ESLint); they do not ship in the app bundle.
+- The App Store notifications webhook only takes effect after the URL is set in
+  App Store Connect (see above).
+
 ## [1.1.0] — 2026-12-14
 
 First audited release. Focus: correctness, security and a verifiable release
