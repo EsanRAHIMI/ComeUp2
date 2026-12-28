@@ -12,14 +12,6 @@ export function dateInputValue(date = new Date()) {
   return localDayKey(date);
 }
 
-export function nextScheduledSession(program: Program | null, now: number): ScheduleEntry | null {
-  if (!program?.schedule?.length) return null;
-  return (
-    program.schedule.find((item) => new Date(item.startsAt).getTime() >= now) ??
-    program.schedule[program.schedule.length - 1]
-  );
-}
-
 function bcp47() {
   return localeToBcp47(getLocale());
 }

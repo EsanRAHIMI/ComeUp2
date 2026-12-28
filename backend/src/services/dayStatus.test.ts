@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { computeDayStatuses, dayKeyFrom } from './dayStatus.js';
+import { computeDayStatuses, dayKeyFrom, reportDayKey } from './dayStatus.js';
 
 const DAYS = ['2026-07-01', '2026-07-03', '2026-07-05', '2026-07-07'];
 
@@ -115,4 +115,12 @@ describe('computeDayStatuses — edge cases', () => {
     assert.equal(r.nextIndex, null);
     assert.equal(r.todayStatus, 'none');
   });
+});
+
+it('uses the offset on each session date across DST and Dubai midnight', () => {
+  const key = reportDayKey({ timeZone: 'America/New_York', tzOffset: 240 });
+  assert.equal(key(new Date('2024-01-02T04:30Z')), '2024-01-01');
+  assert.equal(key(new Date('2024-07-02T04:30Z')), '2024-07-02');
+  assert.equal(reportDayKey({ timeZone: 'Asia/Dubai' })(new Date('2024-01-01T20:00Z')), '2024-01-02');
+  assert.equal(reportDayKey({ timeZone: 'UTC' })(new Date('2024-01-01T20:00Z')), '2024-01-01');
 });

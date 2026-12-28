@@ -1,3 +1,5 @@
+import { useDailyReport } from '../hooks/useDailyReport';
+import { useActiveSession } from '../hooks/useActiveSession';
 import {
   AlertTriangle,
   Check,
@@ -22,9 +24,9 @@ import { useApp } from '../hooks/useApp';
 import { useRouter } from '../hooks/useRouter';
 import { useWorkoutSession, type SessionSummary } from '../hooks/useWorkoutSession';
 import { resolveExerciseImage } from '../lib/exerciseImages';
-import { formatClock, formatDuration, nextScheduledSession, resolveRestSeconds } from '../lib/format';
+import { formatClock, formatDuration, sessionExercisesForSchedule, resolveRestSeconds } from '../lib/format';
 import { unlockRestAudio } from '../lib/restSound';
-import { findProgressExerciseIndex } from '../lib/sessionEngine';
+import { programKey, findProgressExerciseIndex } from '../lib/sessionEngine';
 import type { Exercise, Program, ScheduleEntry } from '../types';
 import { useT } from '../i18n/useLocale';
 
@@ -33,24 +35,12 @@ type Overlay = { summary: SessionSummary; status: 'saved' | 'failed' };
 export function WorkoutView() {
   const fa = useT();
   const { activeProgram } = useApp();
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    const tick = window.setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => window.clearInterval(tick);
-  }, []);
-
-  const scheduledSession = nextScheduledSession(activeProgram, nowMs);
-
-  const exercises = activeProgram
-    ? (() => {
-        const names = scheduledSession?.exerciseNames.map((n) => n.toLowerCase()) ?? [];
-        const filtered = names.length
-          ? activeProgram.exercises.filter((ex) => names.includes(ex.name.toLowerCase()))
-          : activeProgram.exercises;
-        return filtered.length ? filtered : activeProgram.exercises;
-      })()
-    : [];
+  const { daily, failed, reload } = useDailyReport();
+  const { session } = useActiveSession();
+  const resume = session?.programId === programKey(activeProgram) ? session : null;
+  const scheduledSession = resume?.scheduledSession ?? activeProgram?.schedule?.find(
+    (entry) => entry.startsAt === daily?.focusSession?.startsAt && entry.title === daily.focusSession.title,
+  ) ?? null;
 
   if (!activeProgram) {
     return (
@@ -66,11 +56,23 @@ export function WorkoutView() {
     );
   }
 
+  let blocked: 'done' | 'rest' | 'error' | 'loading' | null = null;
+  if (!resume) {
+    if (daily?.completedToday) blocked = 'done';
+    else if (activeProgram.schedule?.length && !scheduledSession) {
+      if (daily && !daily.focusSession) blocked = 'rest';
+      else blocked = failed || daily ? 'error' : 'loading';
+    }
+  }
+
   return (
     <SessionRunner
       key={activeProgram._id ?? activeProgram.name}
       program={activeProgram}
-      exercises={exercises}
+      exercises={sessionExercisesForSchedule(activeProgram, scheduledSession)}
+      blocked={blocked}
+      persisted={Boolean(resume)}
+      reload={reload}
       scheduledSession={scheduledSession}
     />
   );
@@ -80,9 +82,15 @@ function SessionRunner({
   program,
   exercises,
   scheduledSession,
+  blocked,
+  persisted,
+  reload,
 }: {
   program: Program;
   exercises: Exercise[];
+  blocked: 'done' | 'rest' | 'error' | 'loading' | null;
+  persisted: boolean;
+  reload: () => void;
   scheduledSession: ScheduleEntry | null;
 }) {
   const fa = useT();
@@ -98,6 +106,11 @@ function SessionRunner({
   const [imageDraft, setImageDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [successBurst, setSuccessBurst] = useState(false);
+
+  // A background save cleared the offline snapshot. Retire its stale retry UI.
+  useEffect(() => {
+    if (!persisted && session.isUnsaved && !saving) navigate('dashboard');
+  }, [persisted, session.isUnsaved, saving, navigate]);
 
   const current = exercises[session.currentIndex] ?? exercises[0];
   const currentImage = resolveExerciseImage(current, exerciseMedia);
@@ -345,6 +358,23 @@ function SessionRunner({
     );
   }
 
+  if (blocked) return (
+    <div className="view-stack">
+      <section className="card runner-intro">
+        <h2>{({
+          done: fa.dashboard.todayWin,
+          rest: fa.dashboard.noWorkoutToday,
+          error: fa.api.requestFailed,
+          loading: fa.loadingEllipsis,
+        })[blocked]}</h2>
+        {blocked === 'loading' ? null : blocked === 'error'
+          ? <button className="btn btn--primary" onClick={reload}><RotateCcw />{fa.nutrition.retry}</button>
+          : <button className="btn btn--primary" onClick={() => navigate('history')}>{fa.nav.history}</button>}
+      </section>
+      {summaryCard}
+    </div>
+  );
+
   // ---- Idle: pre-workout overview ----
   return (
     <div className="view-stack">
@@ -361,7 +391,7 @@ function SessionRunner({
             <ExerciseListRow key={`${ex.name}-${i}`} exercise={ex} index={i} showMuscleGroups={false} />
           ))}
         </div>
-        <button type="button" className="btn btn--primary btn--block btn--lg" onClick={() => void session.start()}>
+        <button type="button" className="btn btn--primary btn--block btn--lg" onClick={() => void session.start(scheduledSession)}>
           <PlayCircle size={20} />
           {fa.workout.startWorkout}
         </button>

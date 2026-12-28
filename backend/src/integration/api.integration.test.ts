@@ -217,6 +217,56 @@ describe('API integration', { skip }, () => {
     assert.equal(patched.exercises.length, 1);
   });
 
+  test('Dubai offline replay advances only the active schedule, preserving intentional repeats', async () => {
+    const { token } = await register('daily@it.example');
+    const headers = auth(token);
+    const plan = async (name: string) => {
+      const res = await app.inject({ method: 'POST', url: '/api/v1/programs', headers, payload: {
+        name, duration: 45, daysPerWeek: 2,
+        exercises: [{ name: 'Squat', sets: 2, reps: 8, restTime: 60 }],
+        schedule: ['Push', 'Pull', 'Push'].map((title, i) => ({
+          title, day: i % 2 + 1, week: i === 2 ? 2 : 1, duration: 45, exerciseNames: ['Squat'],
+          startsAt: '2024-01-0' + [1, 2, 8][i] + 'T08:00:00.000Z',
+        })),
+      } });
+      assert.equal(res.statusCode, 201, res.body);
+      const id = res.json().program._id;
+      await app.inject({ method: 'POST', url: '/api/v1/programs/' + id + '/activate', headers });
+      return id;
+    };
+    const finish = async (programId: string, startTime: string) => {
+      const start = await app.inject({ method: 'POST', url: '/api/v1/sessions/start', headers,
+        payload: { programId, startTime } });
+      assert.equal(start.statusCode, 201, start.body);
+      for (let retry = 0; retry < 2; retry++) {
+        const done = await app.inject({ method: 'PATCH', headers, payload: { totalDuration: retry ? 0 : 90 },
+          url: '/api/v1/sessions/' + start.json().session._id + '/complete' });
+        assert.equal(done.statusCode, 200, done.body);
+        assert.equal(done.json().session.totalDuration, 90);
+      }
+    };
+    const daily = async (date: string) => {
+      const res = await app.inject({ method: 'GET', headers,
+        url: '/api/v1/reports/daily?tzOffset=-240&date=' + date });
+      assert.equal(res.statusCode, 200, res.body);
+      return res.json();
+    };
+    await finish(await plan('Old plan'), '2023-12-30T20:01:00.000Z');
+    const id = await plan('New plan');
+    assert.equal((await daily('2024-01-02')).focusSession.title, 'Push');
+    await finish(id, '2024-01-01T20:01:00.000Z');
+    const today = await daily('2024-01-02');
+    assert.equal(today.completedToday, true);
+    assert.equal(today.todayStats.sessions, 1);
+    assert.equal(today.focusSession.title, 'Push');
+    assert.equal((await daily('2024-01-03')).focusSession.title, 'Pull');
+    await finish(id, '2024-01-03T10:00:00.000Z');
+    assert.equal((await daily('2024-01-08')).focusSession.title, 'Push');
+    await finish(id, '2024-01-08T10:00:00.000Z');
+    assert.equal((await daily('2024-01-09')).focusSession, null);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/sessions', headers })).json().sessions.length, 4);
+  });
+
   test('workout session: start and complete', async () => {
     const { token } = await register('session@it.example');
     const program = await app.inject({

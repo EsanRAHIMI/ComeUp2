@@ -20,6 +20,7 @@ import {
 } from './dayStatus.js';
 
 export type CalendarSessionInput = {
+  active?: boolean;
   dayKey: string;
   sets: number;
   durationSec: number;
@@ -81,7 +82,7 @@ export function buildCalendarMonth(args: {
   // and ordering are correct, then filtered down to the requested month.
   const { entryStatuses } = computeDayStatuses({
     entryDayKeys: args.entries.map((e) => e.dayKey),
-    completedDayKeys: args.completed.map((s) => s.dayKey),
+    completedDayKeys: args.completed.filter((s) => s.active !== false).map((s) => s.dayKey),
     todayKey,
     behavior,
   });
