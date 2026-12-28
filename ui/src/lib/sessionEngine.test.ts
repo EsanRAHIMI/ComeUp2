@@ -181,7 +181,8 @@ test('offline completion is preserved, then syncs when back online', async () =>
   let startCalls = 0;
   let completeCalls = 0;
   const api: SessionApi = {
-    start: async () => {
+    start: async (_, startTime) => {
+      assert.equal(startTime, new Date(offline.startedAt).toISOString());
       startCalls += 1;
       return { sessionId: 'created-1' };
     },
@@ -207,14 +208,16 @@ test('offline completion is preserved, then syncs when back online', async () =>
   assert.ok(state.value?.completion);
 
   // Back online: a backend session is created, then completed.
-  const onlineRes = await runCompletion({
+  const retry = {
     state: state.value!,
     completion: state.value!.completion!,
     backendProgramId: HEX_ID,
     api,
     store,
     online: true,
-  });
+  };
+  const [onlineRes, concurrent] = await Promise.all([runCompletion(retry), runCompletion(retry)]);
+  assert.equal(concurrent.status, 'saved');
   assert.equal(onlineRes.status, 'saved');
   assert.equal(startCalls, 1, 'backend session created at completion time');
   assert.equal(completeCalls, 1);

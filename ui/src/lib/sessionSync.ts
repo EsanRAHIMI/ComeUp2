@@ -7,9 +7,9 @@ const OBJECT_ID = /^[a-f\d]{24}$/i;
 /** Wrap the HTTP API in the shape the pure engine expects. */
 export function createSessionApi(token: string | null): SessionApi {
   return {
-    start: async (programId) => {
+    start: async (programId, startTime) => {
       if (!token) throw new Error('not-authenticated');
-      const { session } = await sessionsApi.start(token, programId);
+      const { session } = await sessionsApi.start(token, programId, startTime);
       return { sessionId: session._id };
     },
     complete: async (sessionId, payload) => {

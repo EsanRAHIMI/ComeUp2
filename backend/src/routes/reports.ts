@@ -9,7 +9,7 @@ import { User } from '../models/User.js';
 import { WorkoutSession } from '../models/WorkoutSession.js';
 import { scoreDay, type ScoreTargetInput } from '../services/nutritionScore.js';
 import { buildCalendarMonth, isMonthKey } from '../services/calendarReport.js';
-import { computeDayStatuses, dayKeyFrom } from '../services/dayStatus.js';
+import { computeDayStatuses, reportDayKey } from '../services/dayStatus.js';
 import { startOfWeek } from '../services/gptQuota.js';
 import { getActivePlanForUser } from '../services/nutritionPlanService.js';
 import { parseBody } from '../utils/schemas.js';
@@ -19,6 +19,7 @@ const calendarQuerySchema = z.object({
   /** Client-local calendar date (YYYY-MM-DD). Falls back to server-local today. */
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** Client Date.prototype.getTimezoneOffset() value, minutes (Tehran = -210). */
+  timeZone: z.string().max(80).optional(),
   tzOffset: z.coerce.number().int().min(-840).max(840).optional(),
 });
 
@@ -26,10 +27,12 @@ const dailyQuerySchema = z.object({
   /** Client-local calendar date (YYYY-MM-DD). Falls back to server-local today. */
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** Client Date.prototype.getTimezoneOffset() value, minutes (Tehran = -210). */
+  timeZone: z.string().max(80).optional(),
   tzOffset: z.coerce.number().int().min(-840).max(840).optional(),
 });
 
 type SessionLike = {
+  programId: unknown;
   startTime: Date;
   endTime?: Date | null;
   totalDuration: number;
@@ -61,22 +64,6 @@ function dayKey(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
-function startOfLocalDay(date = new Date()) {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function endOfLocalDay(date = new Date()) {
-  const d = startOfLocalDay(date);
-  d.setDate(d.getDate() + 1);
-  return d;
-}
-
-function isSameLocalDay(a: Date, b: Date) {
-  return dayKey(a) === dayKey(b);
-}
-
 function countSets(session: SessionLike) {
   return session.exercises.reduce((sum, ex) => sum + (ex.sets?.length ?? 0), 0);
 }
@@ -104,9 +91,9 @@ function estimateSessionMinutes(exercises: ExerciseLike[], fallback = 60) {
 }
 
 /** Current consecutive-day training streak ending today or yesterday. */
-function computeStreak(days: Set<string>): number {
+function computeStreak(days: Set<string>, today = dayKey(new Date())): number {
   let streak = 0;
-  const cursor = new Date();
+  const cursor = new Date(today + 'T12:00:00');
   if (!days.has(dayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
   while (days.has(dayKey(cursor))) {
     streak += 1;
@@ -130,7 +117,7 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
     const totalSets = sessions.reduce((s, x) => s + countSets(x), 0);
 
     // Adherence vs. the active program's sessions scheduled this week.
-    const activeProgram = await Program.findOne({ ownerId: request.user.sub, isActive: true });
+    const activeProgram = await Program.findOne({ ownerId: request.user.sub }).sort({ isActive: -1, updatedAt: -1 });
     const weekEnd = new Date(weekStart);
     weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
     const scheduledThisWeek =
@@ -195,19 +182,20 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
   // never mutated; statuses come from services/dayStatus + calendarReport.
   app.get('/reports/calendar', { preHandler: [app.authenticate] }, async (request) => {
     const query = parseBody(calendarQuerySchema, request.query ?? {});
-    const todayKey = query.date ?? dayKeyFrom(new Date(), query.tzOffset);
+    const keyFor = reportDayKey(query);
+    const todayKey = query.date ?? keyFor(new Date());
 
     const calendarUser = await User.findById(request.user.sub).select('missedWorkoutBehavior');
     // Legacy users without the Phase 3 field fall back to 'shift'.
     const behavior: 'shift' | 'skip' =
       calendarUser?.missedWorkoutBehavior === 'skip' ? 'skip' : 'shift';
 
-    const activeProgram = await Program.findOne({ ownerId: request.user.sub, isActive: true });
+    const activeProgram = await Program.findOne({ ownerId: request.user.sub }).sort({ isActive: -1, updatedAt: -1 });
     const orderedSchedule = [...(activeProgram?.schedule ?? [])].sort(
       (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
     );
     const entries = orderedSchedule.map((s) => ({
-      dayKey: dayKeyFrom(new Date(s.startsAt), query.tzOffset),
+      dayKey: keyFor(new Date(s.startsAt)),
       title: s.title || activeProgram?.name || 'Workout',
     }));
 
@@ -215,9 +203,10 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
     const sessions = await WorkoutSession.find({
       userId: request.user.sub,
       status: 'completed',
-    }).select('startTime totalDuration caloriesBurned exercises.sets');
+    }).select('programId startTime totalDuration caloriesBurned exercises.sets');
     const completed = sessions.map((s) => ({
-      dayKey: dayKeyFrom(new Date(s.startTime), query.tzOffset),
+      active: String(s.programId) === String(activeProgram?._id),
+      dayKey: keyFor(new Date(s.startTime)),
       sets: s.exercises.reduce((sum, ex) => sum + (ex.sets?.length ?? 0), 0),
       durationSec: s.totalDuration ?? 0,
       calories: s.caloriesBurned ?? 0,
@@ -264,37 +253,50 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/reports/daily', { preHandler: [app.authenticate] }, async (request) => {
     const query = parseBody(dailyQuerySchema, request.query ?? {});
+    const keyFor = reportDayKey(query);
     const now = new Date();
-    const todayStart = startOfLocalDay(now);
-    const todayEnd = endOfLocalDay(now);
-    // Client-local "today" for the new schedule-status fields; legacy fields
-    // below keep their original server-local behavior for compatibility.
-    const clientTodayKey = query.date ?? dayKeyFrom(now, query.tzOffset);
+    const clientTodayKey = query.date ?? keyFor(now);
 
     const allCompleted = (await WorkoutSession.find({
       userId: request.user.sub,
       status: 'completed',
     }).sort({ startTime: -1 })) as unknown as SessionLike[];
 
-    const dayKeys = new Set(allCompleted.map((s) => dayKey(new Date(s.startTime))));
-    const streakDays = computeStreak(dayKeys);
-
-    const todaySessions = allCompleted.filter((s) => {
-      const t = new Date(s.startTime);
-      return t >= todayStart && t < todayEnd;
-    });
-
-    const activeProgram = await Program.findOne({ ownerId: request.user.sub, isActive: true });
+    const localKey = (s: SessionLike) => keyFor(new Date(s.startTime));
+    const streakDays = computeStreak(new Set(allCompleted.map(localKey)), clientTodayKey);
+    const activeProgram = await Program.findOne({ ownerId: request.user.sub }).sort({ isActive: -1, updatedAt: -1 });
+    const programSessions = allCompleted.filter((s) => String(s.programId) === String(activeProgram?._id));
+    const todaySessions = programSessions.filter((s) => localKey(s) === clientTodayKey);
+    const workoutDone = todaySessions.length > 0;
     const schedule = activeProgram?.schedule ?? [];
     const nowMs = now.getTime();
 
-    const todaySchedule =
-      schedule.find((s) => isSameLocalDay(new Date(s.startsAt), now)) ?? null;
-    const nextSchedule =
-      schedule.find((s) => new Date(s.startsAt).getTime() >= nowMs) ??
-      (schedule.length ? schedule[schedule.length - 1] : null);
+    // --- Schedule-derived status (shift/skip aware, client-local day keys) ---
+    const reportUser = await User.findById(request.user.sub).select('missedWorkoutBehavior');
+    const behavior: 'shift' | 'skip' =
+      reportUser?.missedWorkoutBehavior === 'skip' ? 'skip' : 'shift';
+    const orderedSchedule = [...schedule].sort(
+      (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
+    );
+    const dayStatus = computeDayStatuses({
+      entryDayKeys: orderedSchedule.map((s) => keyFor(new Date(s.startsAt))),
+      completedDayKeys: programSessions.map(localKey),
+      todayKey: clientTodayKey,
+      behavior,
+    });
+    const nextEntry = dayStatus.nextIndex !== null ? orderedSchedule[dayStatus.nextIndex] : null;
+    const nextEntryKey = nextEntry ? keyFor(new Date(nextEntry.startsAt)) : null;
+    const todayStatus = activeProgram
+      ? dayStatus.todayStatus === 'none' && workoutDone
+        ? 'completed'
+        : dayStatus.todayStatus
+      : 'none';
 
-    const focusSchedule = todaySchedule ?? nextSchedule;
+    // Show the consumed occurrence on completion, never recycle the last entry.
+    const completedIndex = behavior === 'shift'
+      ? programSessions.length - 1
+      : orderedSchedule.findIndex((s) => keyFor(new Date(s.startsAt)) === clientTodayKey);
+    const focusSchedule = workoutDone ? orderedSchedule[completedIndex] : nextEntry;
     const sessionExs = activeProgram
       ? sessionExercises(activeProgram, focusSchedule?.exerciseNames as string[] | undefined)
       : [];
@@ -305,7 +307,6 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
     const todayMinutes = Math.round(todaySessions.reduce((sum, s) => sum + (s.totalDuration ?? 0), 0) / 60);
     const todayCalories = todaySessions.reduce((sum, s) => sum + (s.caloriesBurned ?? 0), 0);
 
-    const workoutDone = todaySessions.length > 0;
     const setsDone = workoutDone && (plannedSets === 0 ? todaySets > 0 : todaySets >= plannedSets);
     const streakAlive = workoutDone && streakDays >= 1;
 
@@ -313,29 +314,8 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
     if (focusSchedule && !workoutDone) {
       const startMs = new Date(focusSchedule.startsAt).getTime();
       if (startMs > nowMs) secondsUntilWorkout = Math.round((startMs - nowMs) / 1000);
-      else if (todaySchedule) secondsUntilWorkout = 0;
+      else secondsUntilWorkout = 0;
     }
-
-    // --- Schedule-derived status (shift/skip aware, client-local day keys) ---
-    const reportUser = await User.findById(request.user.sub).select('missedWorkoutBehavior');
-    const behavior: 'shift' | 'skip' =
-      reportUser?.missedWorkoutBehavior === 'skip' ? 'skip' : 'shift';
-    const orderedSchedule = [...schedule].sort(
-      (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
-    );
-    const dayStatus = computeDayStatuses({
-      entryDayKeys: orderedSchedule.map((s) => dayKeyFrom(new Date(s.startsAt), query.tzOffset)),
-      completedDayKeys: allCompleted.map((s) => dayKeyFrom(new Date(s.startTime), query.tzOffset)),
-      todayKey: clientTodayKey,
-      behavior,
-    });
-    const nextEntry = dayStatus.nextIndex !== null ? orderedSchedule[dayStatus.nextIndex] : null;
-    const nextEntryKey = nextEntry ? dayKeyFrom(new Date(nextEntry.startsAt), query.tzOffset) : null;
-    const todayStatus = activeProgram
-      ? dayStatus.todayStatus === 'none' && workoutDone
-        ? 'completed'
-        : dayStatus.todayStatus
-      : 'none';
 
     // --- Nutrition snapshot for the Home card (never fails the report) ---
     // Prefers the Phase 6 target/meal-log system; falls back to the legacy
@@ -417,7 +397,8 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
           }
         : null,
       nutrition,
-      dayKey: dayKey(now),
+      dayKey: clientTodayKey,
+      programId: activeProgram?._id ?? null,
       completedToday: workoutDone,
       streakDays,
       secondsUntilWorkout,
@@ -456,7 +437,7 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
             title: focusSchedule.title,
             startsAt: focusSchedule.startsAt,
             duration: focusSchedule.duration,
-            isToday: Boolean(todaySchedule),
+            isToday: workoutDone || todayStatus === 'shifted' || nextEntryKey === clientTodayKey,
           }
         : null,
     };

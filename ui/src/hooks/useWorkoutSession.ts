@@ -66,10 +66,10 @@ export function useWorkoutSession({ program, exercises, token, notify }: Params)
     [state, totalSets],
   );
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (scheduledSession: PersistedSession['scheduledSession']) => {
     if (state || startingRef.current) return;
     startingRef.current = true;
-    const created = createSession(pKey);
+    const created = { ...createSession(pKey), scheduledSession };
     setState(created);
     setNow(Date.now());
 

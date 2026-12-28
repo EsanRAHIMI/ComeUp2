@@ -249,6 +249,7 @@ export type NutritionScoreResponse = {
 };
 
 export type DailyReport = {
+  programId?: string | null;
   dayKey: string;
   completedToday: boolean;
   streakDays: number;

@@ -1,3 +1,4 @@
+import { useDailyReport } from '../hooks/useDailyReport';
 import {
   ArrowRight,
   Bot,
@@ -29,7 +30,7 @@ import { programKey } from '../lib/sessionEngine';
 import { readJSON, STORAGE_KEYS, writeJSON } from '../lib/storage';
 import { goalLabel } from '../i18n';
 import { useT } from '../i18n/useLocale';
-import type { DailyReport, ReportOverview, WeeklyReport } from '../types';
+import type { ReportOverview, WeeklyReport } from '../types';
 
 export function DashboardView() {
   const fa = useT();
@@ -39,7 +40,7 @@ export function DashboardView() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [weekly, setWeekly] = useState<WeeklyReport | null>(null);
   const [overview, setOverview] = useState<ReportOverview | null>(null);
-  const [daily, setDaily] = useState<DailyReport | null>(null);
+  const { daily } = useDailyReport();
   const [builderOpen, setBuilderOpen] = useState(false);
   const [promptDismissed, setPromptDismissed] = useState(
     () => readJSON<boolean>(STORAGE_KEYS.profilePromptDismissed) === true,
@@ -49,7 +50,6 @@ export function DashboardView() {
     if (!token) return;
     reportsApi.weekly(token).then(setWeekly).catch(() => undefined);
     reportsApi.overview(token).then(setOverview).catch(() => undefined);
-    reportsApi.daily(token).then(setDaily).catch(() => undefined);
   }, [token]);
 
   useEffect(() => {
@@ -69,7 +69,6 @@ export function DashboardView() {
 
   const secondsUntil = (() => {
     if (daily?.completedToday) return null;
-    if (daily?.secondsUntilWorkout != null) return daily.secondsUntilWorkout;
     if (!focusSession) return null;
     const diff = Math.round((new Date(focusSession.startsAt).getTime() - nowMs) / 1000);
     return diff > 0 ? diff : 0;
@@ -144,7 +143,7 @@ export function DashboardView() {
           </article>
           <article className="week-stat week-stat--accent">
             <CalendarDays size={15} aria-hidden />
-            <strong>{overview?.streakDays ?? daily?.streakDays ?? 0}</strong>
+            <strong>{daily?.streakDays ?? overview?.streakDays ?? 0}</strong>
             <span>{fa.dashboard.streak}</span>
           </article>
         </div>
@@ -335,7 +334,7 @@ export function DashboardView() {
             </div>
             <div>
               <span>{fa.dashboard.streak}</span>
-              <strong>{overview?.streakDays ?? daily?.streakDays ?? 0} {fa.misc.days}</strong>
+              <strong>{daily?.streakDays ?? overview?.streakDays ?? 0} {fa.misc.days}</strong>
             </div>
             <div>
               <span>{fa.dashboard.thisWeekLabel}</span>

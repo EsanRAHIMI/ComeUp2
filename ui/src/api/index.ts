@@ -131,10 +131,10 @@ export const programsApi = {
 };
 
 export const sessionsApi = {
-  start: (token: string, programId: string) =>
+  start: (token: string, programId: string, startTime?: string) =>
     apiRequest<{ session: WorkoutSession }>('/api/v1/sessions/start', token, {
       method: 'POST',
-      body: JSON.stringify({ programId }),
+      body: JSON.stringify({ programId, startTime }),
     }),
   complete: (
     token: string,
@@ -207,6 +207,7 @@ export const reportsApi = {
     const params = new URLSearchParams({
       date: `${y}-${m}-${d}`,
       tzOffset: String(now.getTimezoneOffset()),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
     return apiRequest<DailyReport>(`/api/v1/reports/daily?${params.toString()}`, token);
   },
@@ -219,6 +220,7 @@ export const reportsApi = {
       month,
       date: `${y}-${m}-${d}`,
       tzOffset: String(now.getTimezoneOffset()),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
     return apiRequest<CalendarReport>(`/api/v1/reports/calendar?${params.toString()}`, token);
   },

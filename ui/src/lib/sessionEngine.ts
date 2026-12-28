@@ -1,7 +1,7 @@
 // Pure, framework-free workout-session logic.
 // Only `import type` is used here so the module runs under Node's
 // --experimental-strip-types for tests (no transpiler / dependencies needed).
-import type { Exercise, Program, SessionExercise } from '../types';
+import type { Exercise, Program, ScheduleEntry, SessionExercise } from '../types';
 
 export type CompletedSet = {
   exerciseId?: string;
@@ -25,6 +25,7 @@ export type PersistedSession = {
   sessionId: string | null;
   programId: string;
   startedAt: number;
+  scheduledSession?: ScheduleEntry | null;
   currentIndex: number;
   completedSets: Record<string, CompletedSet>;
   /** Set once the user finishes; presence means the workout is done but not yet saved. */
@@ -174,7 +175,7 @@ export function summaryFromCompletion(state: PersistedSession, completion: Compl
 // --- Completion IO (dependency-injected so it is testable without a network) ---
 
 export type SessionApi = {
-  start: (programId: string) => Promise<{ sessionId: string }>;
+  start: (programId: string, startTime: string) => Promise<{ sessionId: string }>;
   complete: (sessionId: string, payload: CompletionPayload) => Promise<void>;
 };
 
@@ -190,14 +191,28 @@ export type CompleteResult = { status: 'saved' | 'failed'; state: PersistedSessi
  * Guarantees: the local session is NEVER cleared unless the save succeeds.
  * If the session has no backend id (started offline), one is created here first.
  */
-export async function runCompletion(args: {
+type CompletionArgs = {
   state: PersistedSession;
   completion: CompletionPayload;
   backendProgramId: string | null;
   api: SessionApi;
   store: SessionStore;
   online: boolean;
-}): Promise<CompleteResult> {
+};
+
+const inFlight = new Map<string, Promise<CompleteResult>>();
+
+// Automatic reconnect and a manual retry can race before either has a server ID.
+export function runCompletion(args: CompletionArgs): Promise<CompleteResult> {
+  const key = JSON.stringify([args.state.programId, args.state.startedAt]);
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+  const request = persistCompletion(args).finally(() => inFlight.delete(key));
+  inFlight.set(key, request);
+  return request;
+}
+
+async function persistCompletion(args: CompletionArgs): Promise<CompleteResult> {
   const { completion, api, store, online } = args;
 
   // Persist the finished workout up front so a crash/refresh can't lose it.
@@ -210,7 +225,7 @@ export async function runCompletion(args: {
     let sessionId = latest.sessionId;
     if (!sessionId) {
       if (!args.backendProgramId) throw new Error('no-backend-program');
-      const started = await api.start(args.backendProgramId);
+      const started = await api.start(args.backendProgramId, new Date(latest.startedAt).toISOString());
       sessionId = started.sessionId;
       latest = { ...latest, sessionId };
       store.write(latest);

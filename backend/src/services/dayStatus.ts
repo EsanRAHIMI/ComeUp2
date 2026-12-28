@@ -113,3 +113,18 @@ export function computeDayStatuses(args: {
 
   return { entryStatuses, nextIndex, todayStatus };
 }
+
+// Reuse one formatter per request. Today's offset may differ from a past workout's.
+export function reportDayKey({ timeZone, tzOffset }: { timeZone?: string; tzOffset?: number }) {
+  if (timeZone) {
+    try {
+      const formatter = new Intl.DateTimeFormat('sv-SE', {
+        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      });
+      return (date: Date) => formatter.format(date);
+    } catch {
+      // Older clients and unsupported IANA names retain offset-based behavior.
+    }
+  }
+  return (date: Date) => dayKeyFrom(date, tzOffset);
+}
